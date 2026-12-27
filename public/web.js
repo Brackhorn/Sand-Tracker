@@ -15,7 +15,7 @@ async function call(method, path, body) {
   const o = await r.json().catch(() => ({}));
   if (r.ok) return o;
   if (r.status === 401 && !['create', 'sign-in', 'reset', 'peek', 'reset-peek', 'reset-use'].includes(path)) ask();
-  throw { code: r.status === 403 ? 'denied' : 'unavailable', status: r.status, message: o.error || 'Something went wrong. Try again.' };
+  throw { code: r.status === 403 ? 'denied' : 'unavailable', status: r.status, message: o.error || 'Something went wrong. Try again.', pad: o.pad, role: o.role };
 }
 // The password stays on the phone. What's sent is a key that takes real work to make from it, so guessing is slow.
 async function key(name, password) {
@@ -27,9 +27,13 @@ async function key(name, password) {
 const field = (id, label, type, auto, hint = '') => `<label for="${id}">${label}${hint ? `<small>${hint}</small>` : ''}<input id="${id}" name="${id}" type="${type}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" required></label>`;
 const NEW = () => field('a-new', me && !asking ? 'New password' : 'Password', 'password', 'new-password', '10 characters or more');
 const ROLE = { coordinator: 'a coordinator', operator: 'an operator', solaris: 'a Solaris tech', sandmax: 'a Sandmax tech', management: 'management' };
+const REAL = () => field('a-real', 'Your name', 'text', 'name', 'First and last. People on the pad see it').replace('autocapitalize="none"', 'autocapitalize="words" maxlength="60"');
+const isName = n => /\p{L}.*\p{L}/u.test(n);
+let naming = null; // who still has to say their name: {pad, role, token when they're joining}
 const invited = () => invite ? `<p class="inv"></p>` : '';
 const forms = {
-  create: () => ['Create your account', invited() + field('a-name', 'Username', 'text', 'username') + NEW(), 'Create account', [['in', 'I already have an account']]],
+  create: () => ['Create your account', invited() + (invite && !invite.board ? REAL() : '') + field('a-name', 'Username', 'text', 'username') + NEW(), 'Create account', [['in', 'I already have an account']]],
+  name: () => ['What’s your name?', '<p id="a-why"></p>' + REAL(), naming.token ? 'Join' : 'Save', naming.token ? [['later', 'Not now']] : [['out', 'Sign out']]],
   in: () => ['Sign in', invited() + field('a-name', 'Username', 'text', 'username') + field('a-pw', 'Password', 'password', 'current-password'), 'Sign in', [['create', 'Create an account'], ['reset', 'I forgot my password']]],
   reset: () => ['Reset your password', field('a-name', 'Username', 'text', 'username') + field('a-code', 'Recovery code', 'text', 'off', 'You got it when you made your account. Lost it? Ask whoever runs this site for a reset link') + NEW(), 'Set new password', [['in', 'Back to sign in']]],
   fresh: () => ['Pick a new password', '<p id="a-for"></p>' + NEW() + '<p>Your old password stops working and your other devices are signed out.</p>', 'Set new password', [['stop', 'Not now']]],
@@ -40,6 +44,8 @@ const forms = {
 let panel, renew = null, hold = false; // a reset link that was opened: {token, name}; while its page is up, the sign-in page waits
 function show(name) {
   if (name === 'stop') { renew = null; note('reset'); name = asking || !me ? 'in' : ''; }
+  if (name === 'later') { naming = null; dropInvite(); name = ''; }
+  if (name === 'out') { window.sandDb.signOut().catch(x => { const e = panel?.querySelector('[role=alert]'); if (e) e.textContent = x.message; }); return; }
   if (name !== 'fresh' && name !== 'account') hold = false;
   if (!name) { panel?.remove(); panel = null; return; }
   if (!panel) { panel = document.createElement('div'); panel.id = 'signin'; document.body.append(panel); }
@@ -49,11 +55,23 @@ function show(name) {
   if (f.querySelector('.inv')) f.querySelector('.inv').textContent = `${invite.by} invited you to ${invite.pad} as ${ROLE[invite.role]}. ${name === 'create' ? 'Create an account to see it, or sign in if you have one.' : 'Sign in to see it.'}`;
   if (f.querySelector('#a-who')) f.querySelector('#a-who').textContent = 'Signed in as ' + (me?.name || '');
   if (f.querySelector('#a-for')) f.querySelector('#a-for').textContent = `This is for the account ${renew.name}.${me && me.name !== renew.name ? ` You’re signed in here as ${me.name}, and this will sign you out of that.` : ''}`;
+  if (f.querySelector('#a-why')) f.querySelector('#a-why').textContent = `${naming.token ? 'You’re joining' : 'You’re on'} ${naming.pad} as ${ROLE[naming.role]}. Put in your name so the crew knows who you are.`;
   if (f.elements['a-name'] && me) f.elements['a-name'].value = me.name;
   for (const x of f.querySelectorAll('[data-to]')) x.onclick = () => show(x.dataset.to);
   f.onsubmit = async e => {
     e.preventDefault(); e.stopPropagation(); if (b.disabled) return;
     p.textContent = '';
+    const real = v('a-real').replace(/\s+/g, ' ').trim();
+    if (f.elements['a-real'] && !isName(real)) return p.textContent = 'Enter your name.';
+    if (name === 'name') {
+      b.disabled = true; b.textContent = 'One moment…';
+      try {
+        if (naming.token) { note('name', real); await join(naming.token); return; }
+        const r = await call('PUT', 'profile', { ...get('swt-profile'), name: real }); put('swt-profile', r.profile); naming = null; show(''); dispatchEvent(new Event('sand-profile'));
+      } catch (x) { p.textContent = x.message; b.disabled = false; b.textContent = go; }
+      return;
+    }
+    if (real) note('name', real); // kept for this tab until they're on the pad
     const who = name === 'fresh' ? renew.name : v('a-name') || me?.name || '', pw = v('a-pw'), fresh = v('a-new');
     if (f.elements['a-name'] && !who.trim()) return p.textContent = 'Enter a username.';
     if (f.elements['a-new'] && fresh.length < 10) return p.textContent = 'Use at least 10 characters for the password.';
@@ -91,7 +109,10 @@ const secret = t => /(?:#join=|^\s*)([0-9a-f]{32})\s*$/.exec(String(t || ''))?.[
 let invite = noted('invite');
 const dropInvite = () => { invite = null; note('invite'); note('ok'); };
 async function join(token) {
-  const r = await call('POST', 'join', { token }); dropInvite();
+  let r;
+  try { r = await call('POST', 'join', { token, name: noted('name') || '' }); }
+  catch (x) { if (x.status !== 428) throw x; naming = { token, pad: x.pad, role: x.role }; note('name'); show('name'); return; } // they have to say who they are first
+  note('name'); dropInvite();
   try { localStorage.setItem('swt-site', JSON.stringify(r.site)); sessionStorage.setItem('joined', JSON.stringify(r)); } catch {}
   location.reload();
 }
@@ -235,6 +256,6 @@ window.sandDb = {
   async signOut() { await call('POST', 'sign-out', {}); forget(); location.reload(); },
 };
 opened();
-if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); put('swt-admin', r.admin === true); dispatchEvent(new Event('sand-profile')); } }).catch(() => {});
+if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); put('swt-admin', r.admin === true); dispatchEvent(new Event('sand-profile')); if (r.needsName && !panel && !invite) { naming = r.needsName; show('name'); } } }).catch(() => {});
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 }

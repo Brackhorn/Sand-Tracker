@@ -307,13 +307,17 @@ async function people(at, req, env, me, url) {
     if (await tooMany(db, 'join ' + me.account, 30, QUARTER)) return no(WAIT, 429);
     const i = await invite(db, b.token); if (!i) return no(OLD, 404);
     if (i.owner === me.account) return no('This is your own pad. Send the link to someone else.');
+    const f = await profileOf(db, me.account), given = tidyProfile({ name: b.name }).name, name = isName(given) ? given : f.name || '';
+    if (!i.board && !isName(name)) return json({ error: 'Enter your name so people on the pad know who you are.', pad: i.pad, role: i.role }, 428);
+    const known = role => i.board ? null : keepProfile(db, me.account, { ...f, name, job: role }); // their name, and the job they were invited as
     const had = await db.prepare('SELECT id, role FROM shares WHERE owner = ? AND site = ? AND account = ?').bind(i.owner, i.site, me.account).first();
-    if (had && (had.role === i.role || RANK[had.role] > RANK[i.role])) return json({ site: had.id, pad: i.pad, role: had.role, board: !!i.board });
+    if (had && (had.role === i.role || RANK[had.role] > RANK[i.role])) { await known(had.role); return json({ site: had.id, pad: i.pad, role: had.role, board: !!i.board }); }
     if (!had && (await db.prepare('SELECT COUNT(*) AS n FROM shares WHERE owner = ? AND site = ?').bind(i.owner, i.site).first()).n >= MAX_PEOPLE) return no('This pad has as many people as it can hold.', 403);
     // counted and checked in one step, so a one-person link can't let two in
     if (!(await db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ? AND ends > ? AND uses < most RETURNING id').bind(i.id, now).first())) return no(OLD, 404);
     const row = await db.prepare('INSERT INTO shares (id, owner, site, account, role, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner, site, account) DO UPDATE SET role = excluded.role RETURNING id')
       .bind('shr_' + rand(12), i.owner, i.site, me.account, i.role, now).first();
+    await known(i.role);
     return json({ site: row.id, pad: i.pad, role: i.role, board: !!i.board });
   }
   if (at === 'leave') { await db.prepare('DELETE FROM shares WHERE id = ? AND account = ?').bind(String(b.site), me.account).run(); return json({ ok: true }); }
@@ -334,7 +338,9 @@ async function people(at, req, env, me, url) {
   if (at === 'remove') await db.prepare('DELETE FROM shares WHERE id = ? AND owner = ? AND site = ?').bind(String(b.id), owner, site).run();
   if (at === 'role') {
     if (!ROLES.includes(b.role)) return no('Pick a role.');
+    const old = await db.prepare('SELECT role, account FROM shares WHERE id = ? AND owner = ? AND site = ?').bind(String(b.id), owner, site).first();
     await db.prepare('UPDATE shares SET role = ? WHERE id = ? AND owner = ? AND site = ?').bind(b.role, String(b.id), owner, site).run();
+    if (old) { const f = await profileOf(db, old.account); if (f.job === old.role) await keepProfile(db, old.account, { ...f, job: b.role }); } // the job they were given follows along; one they picked stays
   }
   const [p, l] = await db.batch([
     db.prepare('SELECT s.id, s.role, s.account, a.name, p.body FROM shares s JOIN accounts a ON a.id = s.account LEFT JOIN profiles p ON p.account = a.id WHERE s.owner = ? AND s.site = ? ORDER BY s.at').bind(owner, site),
@@ -346,6 +352,10 @@ async function people(at, req, env, me, url) {
 const JOBS = ['', ...ROLES], profileOf = async (db, id) => { const r = await db.prepare('SELECT body FROM profiles WHERE account = ?').bind(id).first(); return r ? JSON.parse(r.body) : {}; };
 const tidyProfile = b => { const t = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n), one = (v, of) => of.includes(v) ? v : ''; // short text only
   return { name: t(b.name, 60), job: one(b.job, JOBS), shift: one(b.shift, ['', 'days', 'nights']), phone: t(b.phone, 24).replace(/[^0-9+()\-. x]/g, ''), opens: one(b.opens, ['silos', 'wells', 'trucks', 'days']) || 'silos' }; };
+const isName = n => /\p{L}.*\p{L}/u.test(n); // two letters or more
+const keepProfile = (db, id, f) => db.prepare('INSERT INTO profiles (account, body) VALUES (?, ?) ON CONFLICT (account) DO UPDATE SET body = excluded.body').bind(id, JSON.stringify(f)).run();
+// The pad someone was invited to last, days off boards left out
+const guestOf = (db, id) => db.prepare("SELECT s.role, json_extract(d.body, '$.name') AS pad FROM shares s JOIN docs d ON d.account = s.owner AND d.path = 'sites/' || s.site WHERE s.account = ? AND d.body IS NOT NULL AND json_extract(d.body, '$.type') <> 'Crew' ORDER BY s.at DESC LIMIT 1").bind(id).first();
 // One document saved for whoever owns the pad, with the next number in their list of changes
 const keep = (db, owner, path, body) => db.prepare(`INSERT INTO docs (account, path, col, body, rev, at) VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(rev), 0) + 1 FROM docs WHERE account = ?1), ?5)
       ON CONFLICT (account, path) DO UPDATE SET body = excluded.body, rev = excluded.rev, at = excluded.at RETURNING rev`)
@@ -400,15 +410,23 @@ async function api(req, env) {
   if (at === 'peek' && m === 'POST') { // what an invite is for, shown before making an account; needs the link's secret
     if (await tooMany(db, 'peek ' + from(req), 60, QUARTER)) return no(WAIT, 429);
     const b = await req.json().catch(() => null) || {}, i = await invite(db, b.token);
-    return i ? json({ pad: i.pad, role: i.role, by: i.by }) : no(OLD, 404);
+    return i ? json({ pad: i.pad, role: i.role, by: i.by, board: !!i.board }) : no(OLD, 404);
   }
   const me = await current(req, env);
   // The page also says whose data it holds, so one person's unsaved edits never land in another's account.
   if (!me || ((at === 'docs' || at === 'people' || ADMIN.includes(at) || (m !== 'GET' && (at === 'profile' || PEOPLE.includes(at))) || (m !== 'GET' && (at === 'photo' || at === 'read' || at === 'ask'))) && as !== me.account)) return no('Sign in.', 401);
-  if (at === 'me' && m === 'GET') return json({ account: me.account, name: me.name, admin: await isAdmin(db, me.account), profile: await profileOf(db, me.account) }, 200, me.renew);
+  if (at === 'me' && m === 'GET') {
+    const profile = await profileOf(db, me.account), guest = isName(profile.name || '') ? null : await guestOf(db, me.account); // someone who joined before names were asked for
+    return json({ account: me.account, name: me.name, admin: await isAdmin(db, me.account), profile, ...(guest ? { needsName: guest } : {}) }, 200, me.renew);
+  }
   if (at === 'profile' && m === 'PUT') {
     const f = tidyProfile(await req.json().catch(() => null) || {});
-    await db.prepare('INSERT INTO profiles (account, body) VALUES (?, ?) ON CONFLICT (account) DO UPDATE SET body = excluded.body').bind(me.account, JSON.stringify(f)).run();
+    if (!isName(f.name) || !f.job) {
+      const guest = await guestOf(db, me.account);
+      if (guest && !isName(f.name)) return no('Enter your name. People on your pads see it.');
+      if (guest && !f.job) f.job = guest.role;
+    }
+    await keepProfile(db, me.account, f);
     return json({ profile: f }, 200, me.renew);
   }
   if (at === 'sign-out' && m === 'POST') {

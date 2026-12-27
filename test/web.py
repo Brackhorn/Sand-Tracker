@@ -11,7 +11,7 @@ const AI = { async run(m, q) { if (typeof q.messages[0].content === 'string') { 
   return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
 const ORDERS = JSON.stringify({ silos: [], orders: [{ order: 5001, truck: 'T-1', driver: 'Ann <b>Lee</b>', silo: 'Silo A1', weight: 24.5, unit: 'ton', status: 'En route' }, { order: '5002', silo: 'A1', status: 'Loading' }, { silo: 'A1', status: 'Loading' },
   { order: '5003', sand: '100 MESH', status: 'Dispatched' }, { order: '#5001', truck: 'T-1', silo: 'A1' }, { order: '5004', silo: 'Z9', status: 'Undelivered' }, { order: '5005', silo: 'A1', status: 'Delivered' }, { order: '5006', silo: 'B2', weight: '49,000', unit: 'lb', po: null }] });
-export default { async fetch(r, e) { if (r.url.includes('/api/test-admin')) { await e.DB.prepare('INSERT INTO admins SELECT id FROM accounts WHERE name = ?').bind(new URL(r.url).searchParams.get('n')).run(); return new Response('ok'); } if (r.url.endsWith('/api/test-sign')) { globalThis.sign = ((globalThis.sign || 0) + 1) % 4; globalThis.seen = []; return new Response('ok'); } if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
+export default { async fetch(r, e) { if (r.url.includes('/api/test-admin')) { await e.DB.prepare('INSERT INTO admins SELECT id FROM accounts WHERE name = ?').bind(new URL(r.url).searchParams.get('n')).run(); return new Response('ok'); } if (r.url.includes('/api/test-noname')) { await e.DB.prepare('DELETE FROM profiles WHERE account = (SELECT id FROM accounts WHERE name = ?)').bind(new URL(r.url).searchParams.get('n')).run(); return new Response('ok'); } if (r.url.endsWith('/api/test-sign')) { globalThis.sign = ((globalThis.sign || 0) + 1) % 4; globalThis.seen = []; return new Response('ok'); } if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
 (ROOT / 'test-wrangler.json').write_text(json.dumps(cfg))
 srv = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', 'test-wrangler.json', '--local', '--port', '8799', '--persist-to', tmp], cwd=ROOT,
                        stdout=open(tmp + '/log', 'w'), stderr=subprocess.STDOUT, start_new_session=True, env={**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'CI': '1'})
@@ -43,7 +43,9 @@ try:
             if g.locator('#signin h1:has-text("Create")').count(): g.click('[data-to=in]')
             g.fill('#a-name', name); g.fill('#a-pw', pw); g.click('#signin .go')
         def create(g, name, pw=PW):
-            g.wait_for_selector('#signin h1:has-text("Create")'); g.fill('#a-name', name); g.fill('#a-new', pw); g.click('#signin .go')
+            g.wait_for_selector('#signin h1:has-text("Create")')
+            if g.locator('#a-real').count() and not g.input_value('#a-real'): g.fill('#a-real', 'Pat Long')
+            g.fill('#a-name', name); g.fill('#a-new', pw); g.click('#signin .go')
         def saved(g):
             g.wait_for_selector('#a-codeis'); c = g.inner_text('#a-codeis'); assert re.fullmatch(r'([A-Z0-9]{5}-){3}[A-Z0-9]{5}', c), c; return c
         c, g = phone(); g.wait_for_selector('#signin'); g.screenshot(path=tmp + '/create.png'); create(g, 'Driver.One', 'short'); g.wait_for_selector('text=at least 10')
@@ -142,7 +144,9 @@ try:
         op, co, ma = link('operator'), link('coordinator'), link('management'); assert re.fullmatch(re.escape(U) + r'/#join=[0-9a-f]{32}', op), op
         # a new person taps the operator link: sees what it's for, makes an account, lands on the pad
         c5, g5 = phone(); g5.goto(op); g5.reload(); g5.wait_for_selector('.inv'); assert 'Chris <b>T</b> invited you to Moved Pad as an operator' in g5.inner_text('.inv') and '#' not in g5.url; g5.screenshot(path=tmp + '/invited.png')
-        create(g5, 'op.one'); saved(g5); g5.click('#signin .go'); g5.wait_for_selector('.silos button'); g5.wait_for_selector('text=You’re on Moved Pad now'); H5 = head(c5, g5); sh = g5.evaluate("JSON.parse(localStorage['swt-site'])"); assert sh.startswith('shr_')
+        g5.fill('#a-name', 'op.one'); g5.fill('#a-new', PW); g5.click('#signin .go'); g5.wait_for_selector('text=Enter your name.'); g5.fill('#a-real', '  Olive   Park '); create(g5, 'op.one'); saved(g5); g5.click('#signin .go'); g5.wait_for_selector('.silos button'); g5.wait_for_selector('text=You’re on Moved Pad now'); H5 = head(c5, g5); sh = g5.evaluate("JSON.parse(localStorage['swt-site'])"); assert sh.startswith('shr_')
+        assert api('GET', 'me', H5)[1]['profile']['name'] == 'Olive Park' and api('GET', 'me', H5)[1]['profile']['job'] == 'operator' and 'needsName' not in api('GET', 'me', H5)[1]
+        assert api('PUT', 'profile', H5, {'name': ' '})[0] == 400 and api('PUT', 'profile', H5, {'name': 'Olive Park', 'job': ''})[1]['profile']['job'] == 'operator'
         assert g5.inner_text('#tot') == g.evaluate("document.querySelector('#tot').innerText") or 'coming' in g5.inner_text('#tot'); g5.screenshot(path=tmp + '/operator.png')
         for t in ('silos', 'wells', 'trucks', 'site'):
             g5.click(f'nav [data-id={t}]'); g5.wait_for_timeout(80); left = g5.evaluate("[...document.querySelectorAll('#view [data-a]')].map(b=>b.dataset.a)"); assert not set(left) & {'order', 'cam', 'screen', 'unload', 'stages', 'start', 'finish', 'log', 'siteEdit', 'siloEdit', 'wellEdit', 'addSilo', 'addWell', 'copySite'}, (t, left); g5.screenshot(path=tmp + f'/operator-{t}.png')
@@ -153,17 +157,21 @@ try:
         assert api('GET', f'docs?c=sites/{sh}/items', H3)[0] == 403 and api('GET', f'photo?id={pid}&s={sh}', H3)[0] == 403 and api('GET', f'people?s={sh}', H3)[0] == 403 and api('PUT', P, H3, {'name': 'x'})[0] == 403, 'someone not on the pad'
         # techs look, like operators, whichever kind they are
         for k in ('solaris', 'sandmax'):
-            tk = api('POST', 'invite', H, {'site': 'moved1', 'role': k})[1]; assert tk['most'] == 50; j = api('POST', 'join', H3, {'token': tk['token']})[1]; assert j['role'] == k, j
+            tk = api('POST', 'invite', H, {'site': 'moved1', 'role': k})[1]; assert tk['most'] == 50; assert api('POST', 'join', H3, {'token': tk['token'], 'name': '7'})[0] == (428 if k == 'solaris' else 200); j = api('POST', 'join', H3, {'token': tk['token'], 'name': 'Tess Ray'})[1]; assert j['role'] == k and api('GET', 'me', H3)[1]['profile']['job'] == k, j
             assert api('GET', f"docs?c=sites/{j['site']}/items", H3)[0] == 200 and api('PUT', f"docs?p=sites/{j['site']}/items/silo-1", H3, {'kind': 'silo'})[0] == 403 and api('POST', 'invite', H3, {'site': j['site'], 'role': k})[0] == 403
         link('sandmax'); g3.evaluate("k=>localStorage.setItem('swt-site',JSON.stringify(k))", j['site']); g3.reload(); g3.wait_for_selector('.silos button'); g3.click('nav [data-id=site]'); g3.wait_for_selector('text=You’re on it as Sandmax tech'); assert g3.locator('[data-a=siteEdit]').count() == 0; assert api('POST', 'leave', H3, {'site': j['site']})[0] == 200
         g.click('#view [data-a=people]'); g.wait_for_timeout(300); g.screenshot(path=tmp + '/roles.png'); g.click('[data-a=close]')
         # an account that's already signed in is asked first; a coordinator can change the pad but not the people
         c6, g6 = phone(); create(g6, 'co.one'); saved(g6); g6.click('#signin .go'); g6.wait_for_selector('#view form'); g6.click('#view [data-a=joinPad]'); g6.fill('#f-invite', 'not a link'); g6.click('#sheet .go'); g6.wait_for_selector('text=isn’t an invite link'); g6.click('[data-a=close]')
-        g6.goto(co); g6.wait_for_selector('text=You’re signed in as co.one'); g6.screenshot(path=tmp + '/join.png'); g6.click('#signin .go'); g6.wait_for_selector('.silos button'); H6 = head(c6, g6); sc = g6.evaluate("JSON.parse(localStorage['swt-site'])")
+        g6.goto(co); g6.wait_for_selector('text=You’re signed in as co.one'); g6.screenshot(path=tmp + '/join.png'); g6.click('#signin .go'); g6.wait_for_selector('text=What’s your name?'); g6.wait_for_timeout(100); g6.screenshot(path=tmp + '/name.png'); assert 'as a coordinator' in g6.inner_text('#a-why'); g6.click('#signin .go'); g6.wait_for_selector('text=Enter your name.'); g6.fill('#a-real', 'Cole Ortiz'); g6.click('#signin .go'); g6.wait_for_selector('.silos button'); H6 = head(c6, g6); assert api('GET', 'me', H6)[1]['profile'] == {'name': 'Cole Ortiz', 'job': 'coordinator', 'shift': '', 'phone': '', 'opens': 'silos'} or api('GET', 'me', H6)[1]['profile'] == {'name': 'Cole Ortiz', 'job': 'coordinator'}; sc = g6.evaluate("JSON.parse(localStorage['swt-site'])")
         assert api('POST', 'join', H3, {'token': co[-32:]})[0] == 404, 'a coordinator link works once'
         g6.click('nav [data-id=wells]'); g6.click('[data-a=stages]'); g6.fill('#f-padTotal', '90'); g6.click('#sheet form>.go'); until(g6, "localStorage['swt-outbox']==='{}'")
         ping(g); g.click('nav [data-id=wells]'); g.wait_for_selector('text=stages on the pad'); mine = json.loads(req('GET', '/api/docs?c=sites', **H)[1]); assert mine['docs'][0]['data']['padTotal'] == 90 and 'shared' not in mine['docs'][0]['data'] and mine['shared'] == []
         ping(g5); g5.click('nav [data-id=wells]'); g5.wait_for_selector('#view .pad:has-text("90")')
+        # someone who joined before names were asked for has to give one the next time they open it; a changed role changes their job too
+        req('GET', '/api/test-noname?n=op.one'); g5.reload(); g5.wait_for_selector('text=What’s your name?'); assert 'You’re on Moved Pad as an operator' in g5.inner_text('#a-why') and not g5.locator('text=Not now').count(); g5.wait_for_timeout(100); g5.screenshot(path=tmp + '/name-later.png')
+        g5.fill('#a-real', 'Olive Park'); g5.click('#signin .go'); g5.wait_for_selector('#signin', state='detached'); assert api('GET', 'me', H5)[1]['profile']['job'] == 'operator'
+        o_ = next(x for x in api('GET', 'people?s=moved1', H)[1]['people'] if x['user'] == 'op.one'); api('POST', 'role', H, {'site': 'moved1', 'id': o_['id'], 'role': 'coordinator'}); assert api('GET', 'me', H5)[1]['profile']['job'] == 'coordinator'; api('POST', 'role', H, {'site': 'moved1', 'id': o_['id'], 'role': 'operator'})
         assert api('PUT', f'docs?p=sites/{sc}', H6, {**mine['docs'][0]['data'], 'shared': {'role': 'management'}})[0] == 200 and 'shared' not in api('GET', 'docs?c=sites', H)[1]['docs'][0]['data']
         assert api('POST', 'invite', H6, {'site': sc, 'role': 'operator'})[0] == 403 and api('DELETE', f'docs?p=sites/{sc}', H6)[0] == 403
         g6.click('nav [data-id=silos]')
