@@ -14,8 +14,8 @@ async function call(method, path, body) {
   catch { throw { code: 'unavailable', message: 'No connection. Try again when you have signal.' }; }
   const o = await r.json().catch(() => ({}));
   if (r.ok) return o;
-  if (r.status === 401 && !['create', 'sign-in', 'reset'].includes(path)) ask();
-  throw { code: 'unavailable', status: r.status, message: o.error || 'Something went wrong. Try again.' };
+  if (r.status === 401 && !['create', 'sign-in', 'reset', 'peek'].includes(path)) ask();
+  throw { code: r.status === 403 ? 'denied' : 'unavailable', status: r.status, message: o.error || 'Something went wrong. Try again.' };
 }
 // The password stays on the phone. What's sent is a key that takes real work to make from it, so guessing is slow.
 async function key(name, password) {
@@ -26,13 +26,15 @@ async function key(name, password) {
 
 const field = (id, label, type, auto, hint = '') => `<label for="${id}">${label}${hint ? `<small>${hint}</small>` : ''}<input id="${id}" name="${id}" type="${type}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" required></label>`;
 const NEW = () => field('a-new', me && !asking ? 'New password' : 'Password', 'password', 'new-password', '10 characters or more');
+const ROLE = { coordinator: 'a coordinator', operator: 'an operator', management: 'management' };
+const invited = () => invite ? `<p class="inv"></p>` : '';
 const forms = {
-  create: () => ['Create your account', field('a-name', 'Username', 'text', 'username') + NEW(), 'Create account', [['in', 'I already have an account']]],
-  in: () => ['Sign in', field('a-name', 'Username', 'text', 'username') + field('a-pw', 'Password', 'password', 'current-password'), 'Sign in', [['create', 'Create an account'], ['reset', 'I forgot my password']]],
+  create: () => ['Create your account', invited() + field('a-name', 'Username', 'text', 'username') + NEW(), 'Create account', [['in', 'I already have an account']]],
+  in: () => ['Sign in', invited() + field('a-name', 'Username', 'text', 'username') + field('a-pw', 'Password', 'password', 'current-password'), 'Sign in', [['create', 'Create an account'], ['reset', 'I forgot my password']]],
   reset: () => ['Reset your password', field('a-name', 'Username', 'text', 'username') + field('a-code', 'Recovery code', 'text', 'off', 'You got it when you made your account') + NEW(), 'Set new password', [['in', 'Back to sign in']]],
   account: () => ['Your account', '<p id="a-who"></p>', '', [['password', 'Change password'], ['delete', 'Delete account'], ['', 'Close']]],
   password: () => ['Change password', field('a-pw', 'Current password', 'password', 'current-password') + NEW() + '<p>Your other devices will be signed out.</p>', 'Change password', [['account', 'Back']]],
-  delete: () => ['Delete account', '<p>This deletes your account and every site, well and truck in it. It can’t be undone.</p>' + field('a-pw', 'Password', 'password', 'current-password'), 'Delete everything', [['account', 'Back']]],
+  delete: () => ['Delete account', '<p>This deletes your account and every site, well and truck in it. Anyone you invited loses those pads too. It can’t be undone.</p>' + field('a-pw', 'Password', 'password', 'current-password'), 'Delete everything', [['account', 'Back']]],
 };
 let panel;
 function show(name) {
@@ -41,6 +43,7 @@ function show(name) {
   const [title, body, go, links] = forms[name]();
   panel.innerHTML = `<form novalidate><h1>${title}</h1>${body}<p role="alert"></p>${go ? `<button class="go">${go}</button>` : ''}${links.map(([to, t]) => `<button type="button" data-to="${to}">${t}</button>`).join('')}</form>`;
   const f = panel.firstChild, p = f.querySelector('[role=alert]'), b = f.querySelector('.go'), v = id => f.elements[id]?.value || '';
+  if (f.querySelector('.inv')) f.querySelector('.inv').textContent = `${invite.by} invited you to ${invite.pad} as ${ROLE[invite.role]}. ${name === 'create' ? 'Create an account to see it, or sign in if you have one.' : 'Sign in to see it.'}`;
   if (f.querySelector('#a-who')) f.querySelector('#a-who').textContent = 'Signed in as ' + me.name;
   if (f.elements['a-name'] && me) f.elements['a-name'].value = me.name;
   for (const x of f.querySelectorAll('[data-to]')) x.onclick = () => show(x.dataset.to);
@@ -65,7 +68,8 @@ function entered(r) {
   const other = me?.account !== r.account; // someone else, or a first sign-in: nothing kept on this phone is theirs
   if (other) forget();
   me = { account: r.account, name: r.name }; put('swt-user', me);
-  const go = () => { if (other) { location.reload(); return; } show(''); asking = false; for (const c in cols) cols[c].poll(); dispatchEvent(new Event('online')); };
+  const go = () => { if (other) { location.reload(); return; } show(''); asking = false; for (const c in cols) cols[c].poll(); dispatchEvent(new Event('online')); if (invite) joinNow(); };
+  if (invite) note('ok', 1);
   if (!r.code) return go();
   panel.innerHTML = `<form><h1>Save your recovery code</h1><p>If you forget your password, this is the only way back in. Take a screenshot or put it in your notes.</p><p id="a-codeis"></p><button type="button" id="a-copy">Copy code</button><button class="go">I saved it</button></form>`;
   panel.querySelector('#a-codeis').textContent = r.code;
@@ -74,14 +78,45 @@ function entered(r) {
 }
 function ask() { if (asking) return; asking = true; show(me ? 'in' : 'create'); }
 
+// An invite link is sandtracker.bid/#join=<secret>. The part after # never goes to a server by itself, and it's taken out of
+// the address right away. It's kept for this tab only, through making an account.
+const note = (k, v) => { try { v == null ? sessionStorage.removeItem('join-' + k) : sessionStorage.setItem('join-' + k, JSON.stringify(v)); } catch {} };
+const noted = k => { try { return JSON.parse(sessionStorage.getItem('join-' + k)); } catch { return null; } };
+const secret = t => /(?:#join=|^\s*)([0-9a-f]{32})\s*$/.exec(String(t || ''))?.[1];
+let invite = noted('invite');
+const dropInvite = () => { invite = null; note('invite'); note('ok'); };
+async function join(token) {
+  const r = await call('POST', 'join', { token }); dropInvite();
+  try { localStorage.setItem('swt-site', JSON.stringify(r.site)); sessionStorage.setItem('joined', JSON.stringify(r)); } catch {}
+  location.reload();
+}
+async function joinNow() { try { await join(invite.token); } catch (x) { if (x.status !== 401) { const m = x.message; if (x.status) dropInvite(); tell(m); } } }
+function tell(text, go, yes) { // a small full-screen message, with a yes when there's something to agree to
+  show('account'); panel.innerHTML = `<form><h1>${yes ? 'You’re invited' : 'Invite'}</h1><p></p>${yes ? `<button class="go">${go}</button>` : ''}<button type="button">${yes ? 'Not now' : 'Close'}</button></form>`;
+  const f = panel.firstChild; f.querySelector('p').textContent = text; f.querySelector('[type=button]').onclick = () => { dropInvite(); show(asking ? (me ? 'in' : 'create') : ''); };
+  f.onsubmit = e => { e.preventDefault(); e.stopPropagation(); if (yes) { f.querySelector('.go').disabled = true; yes(); } };
+}
+async function opened() {
+  const token = secret(location.hash); if (location.hash.startsWith('#join=')) history.replaceState(null, '', location.pathname);
+  if (token) {
+    try { invite = { ...await call('POST', 'peek', { token }), token }; note('invite', invite); note('ok'); }
+    catch (x) { return tell(x.message); }
+  }
+  if (!invite) return;
+  if (asking || !me) { asking = true; return show(me ? 'in' : 'create'); }
+  if (noted('ok')) return joinNow();
+  tell(`${invite.by} invited you to ${invite.pad} as ${ROLE[invite.role]}. You’re signed in as ${me.name}.`, 'Join ' + (invite.pad.length < 24 ? invite.pad : 'this pad').replace(/[&<>"]/g, ''), joinNow);
+}
+addEventListener('hashchange', opened);
+
 function collection(name) {
   if (cols[name]) return cols[name];
-  const key = 'swt-saved:' + name, saved = get(key) || { rev: 0, docs: {} }, revs = {}, subs = new Set();
+  const key = 'swt-saved:' + name, saved = get(key) || { rev: 0, docs: {} }, all = () => ({ ...saved.docs, ...saved.shared }), revs = {}, subs = new Set();
   let live = false, busy = false, again = false;
-  const snap = () => ({ docs: Object.entries(saved.docs).map(([id, v]) => ({ id, data: () => v })), metadata: { fromCache: !live } });
+  const snap = () => ({ docs: Object.entries(all()).map(([id, v]) => ({ id, data: () => v })), metadata: { fromCache: !live } });
   const tell = () => subs.forEach(f => f(snap()));
   const c = cols[name] = {
-    apply(id, data, rev) { if (rev < (revs[id] || 0)) return false; revs[id] = rev; if (data) saved.docs[id] = data; else delete saved.docs[id]; return true; },
+    apply(id, data, rev) { if (rev < (revs[id] || 0)) return false; revs[id] = rev; if (id.startsWith('shr_') && name === 'sites') { if (data) (saved.shared ||= {})[id] = data; return true; } if (data) saved.docs[id] = data; else delete saved.docs[id]; return true; },
     wrote(id, data, rev) { if (c.apply(id, data, rev)) { put(key, saved); tell(); } },
     async poll() {
       if (busy) { again = true; return; } busy = true;
@@ -89,11 +124,17 @@ function collection(name) {
         let changed = !live, r;
         do { r = await call('GET', `docs?c=${encodeURIComponent(name)}&since=${saved.rev}`);
           for (const d of r.docs) { if (c.apply(d.id, d.data, d.rev)) changed = true; saved.rev = d.rev; } } while (r.more);
+        if (r.shared) {
+          const was = JSON.stringify(saved.shared || {}), gone = Object.keys(saved.shared || {}).filter(id => !r.shared.some(d => d.id === id));
+          for (const id of gone) { delete saved.shared[id]; try { localStorage.removeItem(`swt-saved:sites/${id}/items`); } catch {} }
+          for (const d of r.shared) c.apply(d.id, d.data, d.rev);
+          if (JSON.stringify(saved.shared || {}) !== was) changed = true;
+        }
         live = true; if (changed) { put(key, saved); tell(); }
       } catch {} finally { busy = false; }
       if (again) { again = false; c.poll(); }
     },
-    onSnapshot(f) { subs.add(f); if (live || Object.keys(saved.docs).length) queueMicrotask(() => subs.has(f) && f(snap())); c.poll(); return () => subs.delete(f); },
+    onSnapshot(f) { subs.add(f); if (live || Object.keys(all()).length) queueMicrotask(() => subs.has(f) && f(snap())); c.poll(); return () => subs.delete(f); },
     used: () => subs.size > 0,
   };
   return c;
@@ -113,7 +154,7 @@ async function sendPhotos() {
   try {
     for (const id of await photos('readonly', s => s.getAllKeys())) {
       const p = await photos('readonly', s => s.get(id)); if (!p || p.account !== me.account) continue;
-      await call('PUT', 'photo?id=' + id, new Blob([p.data], { type: 'image/jpeg' })); await photos('readwrite', s => s.delete(id));
+      await call('PUT', `photo?id=${id}&s=${p.site || ''}`, new Blob([p.data], { type: 'image/jpeg' })).catch(x => { if (x.code !== 'denied') throw x; }); await photos('readwrite', s => s.delete(id));
     }
   } catch {} finally { sending = false; }
 }
@@ -130,17 +171,26 @@ async function shrink(file) {
 window.sandDb = {
   shrink,
   readTicket: blob => call('POST', 'read', blob),
-  async savePhoto(id, blob) { const data = await blob.arrayBuffer(); await photos('readwrite', s => s.put({ account: me.account, data }, id)); sendPhotos(); },
-  async photoUrl(id) { const p = await photos('readonly', s => s.get(id)).catch(() => null); return p ? URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' })) : '/api/photo?id=' + id; },
-  async deletePhoto(id) { await photos('readwrite', s => s.delete(id)).catch(() => {}); await call('DELETE', 'photo?id=' + id); },
+  async savePhoto(id, blob, site) { const data = await blob.arrayBuffer(); await photos('readwrite', s => s.put({ account: me.account, site, data }, id)); sendPhotos(); },
+  async photoUrl(id, site) { const p = await photos('readonly', s => s.get(id)).catch(() => null); return p ? URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' })) : `/api/photo?id=${id}&s=${site}`; },
+  async deletePhoto(id, site) { await photos('readwrite', s => s.delete(id)).catch(() => {}); await call('DELETE', `photo?id=${id}&s=${site}`); },
   waiting: () => photos('readonly', s => s.count()).catch(() => 0),
   collection,
   doc(path) {
     const i = path.lastIndexOf('/'), col = path.slice(0, i), id = path.slice(i + 1), p = 'docs?p=' + encodeURIComponent(path);
     return { set: async b => collection(col).wrote(id, b, (await call('PUT', p, b)).rev), delete: async () => collection(col).wrote(id, null, (await call('DELETE', p)).rev) };
   },
-account: () => show('account'),
+  account: () => show('account'),
+  people: site => call('GET', 'people?s=' + encodeURIComponent(site)),
+  change: (what, body) => call('POST', what, body),
+  join: text => { const t = secret(text); if (!t) throw { message: 'That isn’t an invite link. Copy the whole link and paste it here.' }; return join(t); },
+  profile: () => get('swt-profile') || {},
+  async saveProfile(f) { const r = await call('PUT', 'profile', f); put('swt-profile', r.profile); },
+  me: () => me,
+  joined() { try { const j = JSON.parse(sessionStorage.getItem('joined')); sessionStorage.removeItem('joined'); return j; } catch { return null; } },
   async signOut() { await call('POST', 'sign-out', {}); forget(); location.reload(); },
 };
+opened();
+if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); dispatchEvent(new Event('sand-profile')); } }).catch(() => {});
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 }

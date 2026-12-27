@@ -81,7 +81,7 @@ try:
         shoot(); g.wait_for_selector('text=Check these before'); assert (g.input_value('#f-lb'), g.input_value('#f-tno'), g.input_value('#f-po'), g.input_value('#f-trk'), g.input_value('#f-driver')) == ('48,440', '00718264', 'PO-44719-B', 'T-318', 'Miguel Ortega')
         assert 'Matches 100 mesh. Fills in' in g.inner_text('#tk-note') and g.inner_text('#tk-into') == 'Going into A1'; g.wait_for_timeout(200); g.screenshot(path=tmp + '/ticket.png'); g.click('#sheet form>.go'); until(g, "localStorage['swt-outbox']==='{}'"); assert '1 in, 3 coming' in g.inner_text('#tot'), g.inner_text('#tot')
         until(g, "sandDb.waiting().then(n=>n===0)"); g.click('nav [data-id=trucks]'); g.fill('#q', '718264'); assert g.locator('#view .list li').count() == 1; g.screenshot(path=tmp + '/trucks.png')
-        g.click('#view .open'); g.click('[data-a=photo]'); until(g, "document.querySelector('#ph')?.naturalWidth>0"); g.screenshot(path=tmp + '/photo.png'); pid = g.evaluate("document.querySelector('#ph').src").split('id=')[1]; g.click('[data-a=close]'); g.fill('#q', '')
+        g.click('#view .open'); g.click('[data-a=photo]'); until(g, "document.querySelector('#ph')?.naturalWidth>0"); g.screenshot(path=tmp + '/photo.png'); pid = g.evaluate("document.querySelector('#ph').src").split('id=')[1].split('&')[0]; g.click('[data-a=close]'); g.fill('#q', '')
         # the same ticket twice is questioned; no signal and no reader both still keep the photo
         g.click('nav [data-id=silos]'); shoot(); g.wait_for_selector('text=Check these before'); g.click('#sheet form>.go'); g.wait_for_selector('text=is already saved'); g.click('[data-a=close]')
         req('GET', '/api/test-down'); shoot(); g.wait_for_selector('text=read this one'); g.click('[data-a=close]'); req('GET', '/api/test-down')
@@ -95,6 +95,53 @@ try:
         assert req('PUT', '/api/docs?p=sites/moved1', b'{"name":"theirs"}', **H3)[0] == 200 and json.loads(req('GET', '/api/docs?c=sites', **H)[1])['docs'][0]['data']['name'] == 'Moved Pad'
         assert req('GET', '/api/photo?id=' + pid, **H3)[0] == 404
         assert req('GET', '/api/docs?c=sites', **{**H3, 'x-sand': H['x-sand']})[0] == 401, 'one account’s page with another’s sign-in'
+        # invites: a link per role, and the server holds everyone to it
+        def account(g): return g.evaluate("JSON.parse(localStorage['swt-user']).account")
+        def head(c, g): k = next(k for k in c.cookies() if 'sand' in k['name']); return {**J, 'x-sand': account(g), 'cookie': f"{k['name']}={k['value']}"}
+        def api(m, p, H, body=None): s, t, _ = req(m, '/api/' + p, None if body is None else json.dumps(body).encode(), **H); return s, json.loads(t)
+        def ping(g): g.evaluate("dispatchEvent(new Event('online'))")
+        H = head(c, g)
+        g.click('nav [data-id=site]'); g.click('[data-a=profile]'); g.fill('#f-pname', 'Chris <b>T</b>'); g.select_option('#f-job', 'coordinator'); g.select_option('#f-shift', 'nights'); g.fill('#f-phone', '555-0100 <x>'); g.screenshot(path=tmp + '/profile.png'); g.click('#sheet form>.go'); g.wait_for_selector('text=Profile saved')
+        def link(role):
+            g.click('nav [data-id=site]'); g.click('#view [data-a=people]'); g.click(f'[data-a=inviteAs][data-id={role}]'); g.wait_for_selector('#f-link'); u = g.input_value('#f-link'); g.screenshot(path=tmp + f'/invite-{role}.png'); g.click('[data-a=close]'); return u
+        op, co, ma = link('operator'), link('coordinator'), link('management'); assert re.fullmatch(re.escape(U) + r'/#join=[0-9a-f]{32}', op), op
+        # a new person taps the operator link: sees what it's for, makes an account, lands on the pad
+        c5, g5 = phone(); g5.goto(op); g5.reload(); g5.wait_for_selector('.inv'); assert 'Chris <b>T</b> invited you to Moved Pad as an operator' in g5.inner_text('.inv') and '#' not in g5.url; g5.screenshot(path=tmp + '/invited.png')
+        create(g5, 'op.one'); saved(g5); g5.click('#signin .go'); g5.wait_for_selector('.silos button'); g5.wait_for_selector('text=You’re on Moved Pad now'); H5 = head(c5, g5); sh = g5.evaluate("JSON.parse(localStorage['swt-site'])"); assert sh.startswith('shr_')
+        assert g5.inner_text('#tot') == g.evaluate("document.querySelector('#tot').innerText") or 'coming' in g5.inner_text('#tot'); g5.screenshot(path=tmp + '/operator.png')
+        for t in ('silos', 'wells', 'trucks', 'site'):
+            g5.click(f'nav [data-id={t}]'); g5.wait_for_timeout(80); left = g5.evaluate("[...document.querySelectorAll('#view [data-a]')].map(b=>b.dataset.a)"); assert not set(left) & {'order', 'cam', 'unload', 'stages', 'start', 'finish', 'log', 'siteEdit', 'siloEdit', 'wellEdit', 'addSilo', 'addWell', 'copySite'}, (t, left); g5.screenshot(path=tmp + f'/operator-{t}.png')
+        g5.click('nav [data-id=trucks]'); g5.fill('#q', '718264'); g5.click('#view .open'); assert g5.locator('#sheet input:enabled').count() == 0 and g5.locator('#sheet form>.go').count() == 0; g5.click('[data-a=photo]'); until(g5, "document.querySelector('#ph')?.naturalWidth>0"); g5.click('[data-a=close]'); g5.fill('#q', '')
+        P = f'docs?p=sites/{sh}'
+        for m, p2, b2 in [('PUT', P, {'name': 'x'}), ('DELETE', P, None), ('PUT', P + '/items/silo-1', {'kind': 'silo'}), ('DELETE', P + '/items/silo-1', None), ('DELETE', f'photo?id={pid}&s={sh}', None), ('POST', 'invite', {'site': sh, 'role': 'management'}), ('POST', 'role', {'site': sh, 'id': sh, 'role': 'management'}), ('POST', 'remove', {'site': sh, 'id': sh})]: assert api(m, p2, H5, b2)[0] == 403, (m, p2)
+        s5, who = api('GET', f'people?s={sh}', H5); assert s5 == 200 and who['links'] == [] and who['madeBy'] == {'user': 'driver.one', 'name': 'Chris <b>T</b>', 'job': 'coordinator', 'shift': 'nights', 'phone': '555-0100 x'}, who
+        assert api('GET', f'docs?c=sites/{sh}/items', H3)[0] == 403 and api('GET', f'photo?id={pid}&s={sh}', H3)[0] == 403 and api('GET', f'people?s={sh}', H3)[0] == 403 and api('PUT', P, H3, {'name': 'x'})[0] == 403, 'someone not on the pad'
+        # an account that's already signed in is asked first; a coordinator can change the pad but not the people
+        c6, g6 = phone(); create(g6, 'co.one'); saved(g6); g6.click('#signin .go'); g6.wait_for_selector('#view form'); g6.click('#view [data-a=joinPad]'); g6.fill('#f-invite', 'not a link'); g6.click('#sheet .go'); g6.wait_for_selector('text=isn’t an invite link'); g6.click('[data-a=close]')
+        g6.goto(co); g6.wait_for_selector('text=You’re signed in as co.one'); g6.screenshot(path=tmp + '/join.png'); g6.click('#signin .go'); g6.wait_for_selector('.silos button'); H6 = head(c6, g6); sc = g6.evaluate("JSON.parse(localStorage['swt-site'])")
+        assert api('POST', 'join', H3, {'token': co[-32:]})[0] == 404, 'a coordinator link works once'
+        g6.click('nav [data-id=wells]'); g6.click('[data-a=stages]'); g6.fill('#f-padTotal', '90'); g6.click('#sheet form>.go'); until(g6, "localStorage['swt-outbox']==='{}'")
+        ping(g); g.click('nav [data-id=wells]'); g.wait_for_selector('text=stages on the pad'); mine = json.loads(req('GET', '/api/docs?c=sites', **H)[1]); assert mine['docs'][0]['data']['padTotal'] == 90 and 'shared' not in mine['docs'][0]['data'] and mine['shared'] == []
+        ping(g5); g5.click('nav [data-id=wells]'); g5.wait_for_selector('#view .pad:has-text("90")')
+        assert api('PUT', f'docs?p=sites/{sc}', H6, {**mine['docs'][0]['data'], 'shared': {'role': 'management'}})[0] == 200 and 'shared' not in api('GET', 'docs?c=sites', H)[1]['docs'][0]['data']
+        assert api('POST', 'invite', H6, {'site': sc, 'role': 'operator'})[0] == 403 and api('DELETE', f'docs?p=sites/{sc}', H6)[0] == 403
+        g6.click('nav [data-id=silos]')
+        with g6.expect_file_chooser() as fc: g6.click('#view [data-a=cam]')
+        fc.value.set_files(T); g6.wait_for_selector('text=Check these before'); g6.fill('#f-tno', 'FROM-CO'); g6.click('#sheet form>.go'); until(g6, "localStorage['swt-outbox']==='{}'"); until(g6, "sandDb.waiting().then(n=>n===0)")
+        pic = next(d['data']['pic'] for d in json.loads(req('GET', '/api/docs?c=sites/moved1/items', **H)[1])['docs'] if (d['data'] or {}).get('tno') == 'FROM-CO')
+        ping(g); g.click('nav [data-id=trucks]'); g.fill('#q', 'FROM-CO'); g.wait_for_selector('#view .open'); g.click('#view .open'); g.click('[data-a=photo]'); until(g, "document.querySelector('#ph')?.naturalWidth>0"); g.click('[data-a=close]'); g.fill('#q', '')
+        # management runs the pad: invites, changes roles, removes people, and makes pads of their own
+        c7, g7 = phone(); g7.goto(ma); g7.reload(); g7.wait_for_selector('.inv'); create(g7, 'boss.one'); saved(g7); g7.click('#signin .go'); g7.wait_for_selector('.silos button'); H7 = head(c7, g7); sm = g7.evaluate("JSON.parse(localStorage['swt-site'])")
+        g7.click('nav [data-id=site]'); g7.click('#view [data-a=people]'); g7.wait_for_selector('#ppl select'); assert g7.locator('#ppl select').count() == 2; g7.wait_for_timeout(200); g7.screenshot(path=tmp + '/people.png')
+        g7.locator('#ppl li', has_text='op.one').locator('select').select_option('coordinator'); g7.wait_for_selector('text=Role changed'); ping(g5); g5.click('nav [data-id=silos]'); g5.wait_for_selector('#view [data-a=order]')
+        r7 = g7.locator('#ppl li', has_text='op.one').locator('[data-a=dropPerson]'); r7.click(); g7.wait_for_selector('text=Tap Remove again'); r7.click(); until(g7, "!document.querySelector('#ppl').innerText.includes('op.one')"); g7.click('[data-a=close]')
+        # removed: an edit that was waiting is dropped, the pad and its numbers leave the phone, nothing else opens
+        g5.click('#view [data-a=order]'); g5.click('#sheet form>.go'); g5.wait_for_selector('text=can’t change this pad anymore'); ping(g5); until(g5, "!JSON.stringify(localStorage).includes('Moved Pad')"); g5.wait_for_selector('#view form'); assert api('GET', f'docs?c=sites/{sh}/items', H5)[0] == 403 and g5.evaluate("localStorage['swt-outbox']") == '{}'
+        g7.click('#view [data-a=newSite]'); g7.fill('#f-name', 'Boss Pad'); g7.click('#sheet form .go, #view form .go'); g7.wait_for_selector('#title:has-text("Boss Pad")'); until(g7, "localStorage['swt-outbox']==='{}'"); assert 'Boss Pad' not in json.dumps(api('GET', 'docs?c=sites', H)[1])
+        # a link that's turned off stops working; your own link isn't for you
+        op2 = link('operator'); assert api('POST', 'join', H, {'token': op2[-32:]})[0] == 400; lid = [l['id'] for l in api('GET', 'people?s=moved1', H)[1]['links']]; [api('POST', 'uninvite', H, {'site': 'moved1', 'id': i}) for i in lid]
+        assert api('POST', 'join', H5, {'token': op2[-32:]})[0] == 404 and api('POST', 'peek', J, {'token': op[-32:]})[0] == 404 and api('POST', 'peek', J, {'token': "' OR 1=1 --"})[0] == 404
+        g6.click('nav [data-id=site]'); g6.click('#view [data-a=people]'); g6.click('[data-a=leave]'); g6.click('[data-a=leave]'); g6.wait_for_selector('#view form')
         # deleting an account takes its data and sign-in with it, and only its own
         g3.reload(); g3.wait_for_selector('.silos, #view section'); g3.evaluate('sandDb.account()'); g3.click('[data-to=delete]'); g3.fill('#a-pw', 'not it at all'); g3.click('#signin .go'); g3.wait_for_selector('text=isn’t your current')
         g3.fill('#a-pw', PW); g3.click('#signin .go'); g3.wait_for_selector('#signin h1:has-text("Create")'); assert req('GET', '/api/docs?c=sites', **H3)[0] == 401 and req('GET', '/api/docs?c=sites', **H)[0] == 200
@@ -105,7 +152,7 @@ try:
         g4.click('#signin .go'); g4.wait_for_selector('.silos button'); assert req('GET', '/api/docs?c=sites', **H)[0] == 401
         # the first phone is asked to sign in again and keeps its unsaved edit
         g.click('nav [data-id=silos]'); g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_selector('#signin h1:has-text("Sign in")'); login(g, 'brand new pass'); g.wait_for_selector('#signin', state='detached'); until(g, "localStorage['swt-outbox']==='{}'", 40000)
-        g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#tot').textContent.includes('3 coming')")
+        g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#tot').textContent.includes('2 coming')")
         g.click('nav [data-id=site]'); g.click('[data-a=account]'); g.wait_for_selector('text=Signed in as driver.one'); g.screenshot(path=tmp + '/account.png'); g.click('[data-to=password]'); g.fill('#a-pw', 'brand new pass'); g.fill('#a-new', PW); g.click('#signin .go'); saved(g); g.click('#signin .go'); g.wait_for_selector('#signin', state='detached')
         ck = next(k for k in c.cookies() if 'sand' in k['name']); H['cookie'] = f"{ck['name']}={ck['value']}"; assert req('GET', '/api/docs?c=sites', **H)[0] == 200
         # signing out ends the session itself and clears the phone

@@ -1,4 +1,5 @@
-// Sand Tracker's API: accounts, sign-ins, and a small document store where each account sees only its own data.
+// Sand Tracker's API: accounts, sign-ins, and a small document store where each account sees
+// its own data and the pads it was invited to.
 // Passwords never reach this server: the phone stretches the password into a key (see web.js) and sends that.
 const DAY = 864e5, STAY = 180 * DAY, QUARTER = 15 * 6e4;
 const MAX_ACCOUNTS = 200, MAX_WRITES = 5000; // accounts in all; saves per account per day
@@ -23,6 +24,11 @@ const setup = db => tables ||= db.batch([
   'CREATE TABLE IF NOT EXISTS docs (account TEXT NOT NULL, path TEXT NOT NULL, col TEXT NOT NULL, body TEXT, rev INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account, path))',
   'CREATE INDEX IF NOT EXISTS docs_rev ON docs (account, rev)',
   'CREATE INDEX IF NOT EXISTS docs_col ON docs (account, col, rev)',
+  'CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, owner TEXT NOT NULL, site TEXT NOT NULL, account TEXT NOT NULL, role TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (owner, site, account))',
+  'CREATE INDEX IF NOT EXISTS shares_account ON shares (account)',
+  'CREATE TABLE IF NOT EXISTS profiles (account TEXT PRIMARY KEY, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, owner TEXT NOT NULL, site TEXT NOT NULL, role TEXT NOT NULL, ends INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, most INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS invites_site ON invites (owner, site)',
   'CREATE TABLE IF NOT EXISTS tries (who TEXT NOT NULL, at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS tries_who ON tries (who, at)',
 ].map(s => db.prepare(s))).catch(e => { tables = null; throw e; });
@@ -99,16 +105,23 @@ async function changeKey(db, row, key) {
   return letIn(db, row.id, row.name, { code });
 }
 
-// Ticket photos live in a private bucket under the account's own id, so one account can't name another's.
+// Ticket photos live in a private bucket under the pad owner's id. Someone invited to a pad can only reach that pad's photos.
 const PIC = /^[\w-]{8,80}$/, MAX_PIC = 3e6;
 async function jpeg(req) {
   if (Number(req.headers.get('content-length')) > MAX_PIC) return null;
   const b = new Uint8Array(await req.arrayBuffer());
   return b.length > 100 && b.length <= MAX_PIC && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? b : null;
 }
-async function photo(req, env, me, id) {
+async function photo(req, env, me, id, sid) {
   if (!PIC.test(id)) return no('Bad photo.');
-  const key = me.account + '/' + id, m = req.method;
+  const w = await where(env.DB, me, sid), m = req.method;
+  if (!w || (m !== 'GET' && !w.edit)) return no(LOOK, 403);
+  const key = w.owner + '/' + id;
+  if (!w.mine) {
+    const o = await env.PHOTOS.head(key);
+    const ours = o && (o.customMetadata?.site === w.site || await env.DB.prepare("SELECT 1 FROM docs WHERE account = ? AND col = ? AND json_extract(body, '$.pic') = ?").bind(w.owner, `sites/${w.site}/items`, id).first());
+    if (o ? !ours : m !== 'PUT') return no('Photo not found.', 404);
+  }
   if (m === 'GET') {
     const o = await env.PHOTOS.get(key);
     return o ? new Response(o.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } }) : no('Photo not found.', 404);
@@ -117,7 +130,7 @@ async function photo(req, env, me, id) {
   if (m !== 'PUT') return no('Not found.', 404);
   if (await tooMany(env.DB, 'pic ' + me.account, 400, DAY)) return no('Too many photos today. They stay on this phone and save tomorrow.', 429);
   const b = await jpeg(req); if (!b) return no('That photo can’t be saved.');
-  await env.PHOTOS.put(key, b, { httpMetadata: { contentType: 'image/jpeg' } });
+  await env.PHOTOS.put(key, b, { httpMetadata: { contentType: 'image/jpeg' }, customMetadata: { site: w.site } });
   return json({ ok: true });
 }
 
@@ -145,6 +158,68 @@ async function readTicket(req, env, me) {
   return no('Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
 }
 
+// A pad belongs to the account that made it. For everyone invited it's a site named by their share's id (shr_...),
+// and this turns that name into whose data it is and what they may do with it: operators look, coordinators also change
+// what's on the pad, and management also invites and removes people.
+const LOOK = 'You can see this pad but not change it.', ROLES = ['operator', 'coordinator', 'management'] /* lowest first */, WEEK = 7 * DAY, MAX_PEOPLE = 100;
+async function where(db, me, sid) {
+  if (!String(sid).startsWith('shr_')) return { owner: me.account, site: sid, mine: true, edit: true, manage: true };
+  const s = await db.prepare('SELECT owner, site, role FROM shares WHERE id = ? AND account = ?').bind(sid, me.account).first();
+  return s && { owner: s.owner, site: s.site, mine: false, edit: s.role !== 'operator', manage: s.role === 'management' };
+}
+const shared = async (db, me) => (await db.prepare(`SELECT s.id, s.role, COALESCE(NULLIF(json_extract(p.body, '$.name'), ''), a.name) AS by, d.body, d.rev FROM shares s JOIN accounts a ON a.id = s.owner LEFT JOIN profiles p ON p.account = a.id
+  JOIN docs d ON d.account = s.owner AND d.path = 'sites/' || s.site WHERE s.account = ? AND d.body IS NOT NULL`).bind(me.account).all())
+  .results.map(r => ({ id: r.id, rev: r.rev, data: { ...JSON.parse(r.body), shared: { role: r.role, by: r.by } } }));
+const invite = (db, token) => sha(String(token)).then(id => db.prepare(`SELECT i.id, i.owner, i.site, i.role, COALESCE(NULLIF(json_extract(p.body, '$.name'), ''), a.name) AS by, json_extract(d.body, '$.name') AS pad FROM invites i JOIN accounts a ON a.id = i.owner LEFT JOIN profiles p ON p.account = a.id
+  JOIN docs d ON d.account = i.owner AND d.path = 'sites/' || i.site WHERE i.id = ? AND i.ends > ? AND i.uses < i.most AND d.body IS NOT NULL`).bind(id, Date.now()).first());
+const OLD = 'This invite has expired or was turned off. Ask for a new one.';
+async function people(at, req, env, me, url) {
+  const db = env.DB, b = at === 'people' ? { site: url.searchParams.get('s') } : await req.json().catch(() => null) || {}, now = Date.now();
+  if (at === 'join') {
+    if (await tooMany(db, 'join ' + me.account, 30, QUARTER)) return no(WAIT, 429);
+    const i = await invite(db, b.token); if (!i) return no(OLD, 404);
+    if (i.owner === me.account) return no('This is your own pad. Send the link to someone else.');
+    const had = await db.prepare('SELECT id, role FROM shares WHERE owner = ? AND site = ? AND account = ?').bind(i.owner, i.site, me.account).first();
+    if (had && ROLES.indexOf(had.role) >= ROLES.indexOf(i.role)) return json({ site: had.id, pad: i.pad, role: had.role });
+    if (!had && (await db.prepare('SELECT COUNT(*) AS n FROM shares WHERE owner = ? AND site = ?').bind(i.owner, i.site).first()).n >= MAX_PEOPLE) return no('This pad has as many people as it can hold.', 403);
+    // counted and checked in one step, so a one-person link can't let two in
+    if (!(await db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ? AND ends > ? AND uses < most RETURNING id').bind(i.id, now).first())) return no(OLD, 404);
+    const row = await db.prepare('INSERT INTO shares (id, owner, site, account, role, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner, site, account) DO UPDATE SET role = excluded.role RETURNING id')
+      .bind('shr_' + rand(12), i.owner, i.site, me.account, i.role, now).first();
+    return json({ site: row.id, pad: i.pad, role: i.role });
+  }
+  if (at === 'leave') { await db.prepare('DELETE FROM shares WHERE id = ? AND account = ?').bind(String(b.site), me.account).run(); return json({ ok: true }); }
+  // The rest is for whoever runs the pad: the account that made it, and management. Every query names that one pad.
+  const w = await where(db, me, String(b.site || '')), NOPE = 'Only management can do that.';
+  if (!w || (at !== 'people' && !w.manage)) return no(NOPE, 403);
+  const { owner, site } = w, o = await db.prepare('SELECT a.name, p.body FROM docs d JOIN accounts a ON a.id = d.account LEFT JOIN profiles p ON p.account = a.id WHERE d.account = ? AND d.path = ? AND d.body IS NOT NULL').bind(owner, 'sites/' + site).first();
+  if (!o) return no(NOPE, 403);
+  if (at === 'invite') {
+    if (!ROLES.includes(b.role)) return no('Pick a role.');
+    if (await tooMany(db, 'invite ' + me.account, 60, DAY)) return no('That’s all the invites for today. Try again tomorrow.', 429);
+    const token = rand(16), most = b.role === 'operator' ? 50 : 1;
+    await db.batch([db.prepare('DELETE FROM invites WHERE ends < ?').bind(now),
+      db.prepare('INSERT INTO invites (id, owner, site, role, ends, most) VALUES (?, ?, ?, ?, ?, ?)').bind(await sha(token), owner, site, b.role, now + WEEK, most)]);
+    return json({ token, ends: now + WEEK, most });
+  }
+  if (at === 'uninvite') await db.prepare('DELETE FROM invites WHERE id = ? AND owner = ? AND site = ?').bind(String(b.id), owner, site).run();
+  if (at === 'remove') await db.prepare('DELETE FROM shares WHERE id = ? AND owner = ? AND site = ?').bind(String(b.id), owner, site).run();
+  if (at === 'role') {
+    if (!ROLES.includes(b.role)) return no('Pick a role.');
+    await db.prepare('UPDATE shares SET role = ? WHERE id = ? AND owner = ? AND site = ?').bind(b.role, String(b.id), owner, site).run();
+  }
+  const [p, l] = await db.batch([
+    db.prepare('SELECT s.id, s.role, s.account, a.name, p.body FROM shares s JOIN accounts a ON a.id = s.account LEFT JOIN profiles p ON p.account = a.id WHERE s.owner = ? AND s.site = ? ORDER BY s.at').bind(owner, site),
+    db.prepare('SELECT id, role, ends, uses, most FROM invites WHERE owner = ? AND site = ? AND ends > ? AND uses < most ORDER BY ends').bind(owner, site, now)]);
+  const show = x => { const f = x.body ? JSON.parse(x.body) : {}; return { user: x.name, name: f.name || '', job: f.job || '', shift: f.shift || '', phone: f.phone || '' }; };
+  return json({ madeBy: show(o), people: p.results.map(x => ({ id: x.id, role: x.role, you: x.account === me.account, ...show(x) })), links: w.manage ? l.results : [] });
+}
+// What someone says about themselves. People on the same pad see the name, job, shift and phone.
+const JOBS = ['', 'operator', 'coordinator', 'management'], profileOf = async (db, id) => { const r = await db.prepare('SELECT body FROM profiles WHERE account = ?').bind(id).first(); return r ? JSON.parse(r.body) : {}; };
+const tidyProfile = b => { const t = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n), one = (v, of) => of.includes(v) ? v : ''; // short text only
+  return { name: t(b.name, 60), job: one(b.job, JOBS), shift: one(b.shift, ['', 'days', 'nights']), phone: t(b.phone, 24).replace(/[^0-9+()\-. x]/g, ''), opens: one(b.opens, ['silos', 'wells', 'trucks', 'days']) || 'silos' }; };
+const PEOPLE = ['invite', 'uninvite', 'remove', 'role', 'join', 'leave'];
+
 const PATH = /^(sites|sites\/[\w-]{1,80}\/items)\/[\w-]{1,80}$/, COL = /^(sites|sites\/[\w-]{1,80}\/items)$/, PAGE = 1000;
 
 async function api(req, env) {
@@ -154,10 +229,20 @@ async function api(req, env) {
   if (m !== 'GET' && !as) return no('Refused.', 403);
   await setup(db);
   if (m === 'POST' && ['create', 'sign-in', 'reset'].includes(at)) return accounts(at, req, env);
+  if (at === 'peek' && m === 'POST') { // what an invite is for, shown before making an account; needs the link's secret
+    if (await tooMany(db, 'peek ' + from(req), 60, QUARTER)) return no(WAIT, 429);
+    const b = await req.json().catch(() => null) || {}, i = await invite(db, b.token);
+    return i ? json({ pad: i.pad, role: i.role, by: i.by }) : no(OLD, 404);
+  }
   const me = await current(req, env);
   // The page also says whose data it holds, so one person's unsaved edits never land in another's account.
-  if (!me || ((at === 'docs' || (m !== 'GET' && (at === 'photo' || at === 'read'))) && as !== me.account)) return no('Sign in.', 401);
-  if (at === 'me' && m === 'GET') return json({ account: me.account, name: me.name }, 200, me.renew);
+  if (!me || ((at === 'docs' || at === 'people' || (m !== 'GET' && (at === 'profile' || PEOPLE.includes(at))) || (m !== 'GET' && (at === 'photo' || at === 'read'))) && as !== me.account)) return no('Sign in.', 401);
+  if (at === 'me' && m === 'GET') return json({ account: me.account, name: me.name, profile: await profileOf(db, me.account) }, 200, me.renew);
+  if (at === 'profile' && m === 'PUT') {
+    const f = tidyProfile(await req.json().catch(() => null) || {});
+    await db.prepare('INSERT INTO profiles (account, body) VALUES (?, ?) ON CONFLICT (account) DO UPDATE SET body = excluded.body').bind(me.account, JSON.stringify(f)).run();
+    return json({ profile: f }, 200, me.renew);
+  }
   if (at === 'sign-out' && m === 'POST') {
     await db.prepare('DELETE FROM logins WHERE id = ?').bind(me.login).run();
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
@@ -168,34 +253,42 @@ async function api(req, env) {
     if (!same(await sha(me.salt + String(b.old)), me.hash)) return no('That isn’t your current password.', 403);
     if (at === 'password') return KEY.test(b.key) ? changeKey(db, { id: me.account, name: me.name }, b.key) : no('Something went wrong. Try again.');
     for (let l; (l = await env.PHOTOS.list({ prefix: me.account + '/', limit: 1000 })).objects.length;) await env.PHOTOS.delete(l.objects.map(o => o.key));
-    await db.batch(['DELETE FROM docs WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
+    await db.batch(['DELETE FROM shares WHERE owner = ?', 'DELETE FROM shares WHERE account = ?', 'DELETE FROM invites WHERE owner = ?', 'DELETE FROM profiles WHERE account = ?', 'DELETE FROM docs WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
-  if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '');
+  if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
   if (at === 'read' && m === 'POST') return readTicket(req, env, me);
+  if ((at === 'people' && m === 'GET') || (PEOPLE.includes(at) && m === 'POST')) return people(at, req, env, me, url);
   if (at !== 'docs') return no('Not found.', 404);
   if (m === 'GET') { // everything in a collection that changed after `since`; a deleted document comes back as null
     const col = url.searchParams.get('c') || '', since = Number(url.searchParams.get('since')) || 0;
     if (!COL.test(col)) return no('Bad collection.');
-    const { results } = await db.prepare('SELECT path, body, rev FROM docs WHERE account = ? AND col = ? AND rev > ? ORDER BY rev LIMIT ?').bind(me.account, col, since, PAGE).all();
-    return json({ docs: results.map(r => ({ id: r.path.slice(col.length + 1), rev: r.rev, data: r.body ? JSON.parse(r.body) : null })), more: results.length === PAGE }, 200, me.renew);
+    const w = await where(db, me, col.split('/')[1] || ''); if (!w) return no('You’re not on this pad anymore.', 403);
+    const real = w.mine ? col : `sites/${w.site}/items`;
+    const { results } = await db.prepare('SELECT path, body, rev FROM docs WHERE account = ? AND col = ? AND rev > ? ORDER BY rev LIMIT ?').bind(w.owner, real, since, PAGE).all();
+    return json({ docs: results.map(r => ({ id: r.path.slice(real.length + 1), rev: r.rev, data: r.body ? JSON.parse(r.body) : null })), more: results.length === PAGE, ...(col === 'sites' ? { shared: await shared(db, me) } : {}) }, 200, me.renew);
   }
   if (m === 'PUT' || m === 'DELETE') {
     const path = url.searchParams.get('p') || '';
     if (!PATH.test(path)) return no('Bad path.');
+    const bits = path.split('/'), w = await where(db, me, bits[1]);
+    if (!w) return no('You’re not on this pad anymore.', 403);
+    if (!w.edit || (!w.mine && m === 'DELETE' && bits.length === 2)) return no(LOOK, 403);
+    bits[1] = w.site; const real = bits.join('/');
     let body = null;
     if (m === 'PUT') {
       const text = await req.text(); let o;
       try { o = JSON.parse(text); } catch {}
       if (text.length > 32768 || !o || typeof o !== 'object' || Array.isArray(o)) return no('Bad document.');
+      if (bits.length === 2) delete o.shared; // who it's shared with is never the page's to say
       body = JSON.stringify(o);
     }
     const day = Math.floor(Date.now() / DAY);
-    const w = await db.prepare('UPDATE accounts SET writes = CASE WHEN day = ?1 THEN writes + 1 ELSE 1 END, day = ?1 WHERE id = ?2 RETURNING writes').bind(day, me.account).first();
-    if (!w || w.writes > MAX_WRITES) return no('Too many saves today. Entries stay on this phone and save tomorrow.', 429);
+    const count = await db.prepare('UPDATE accounts SET writes = CASE WHEN day = ?1 THEN writes + 1 ELSE 1 END, day = ?1 WHERE id = ?2 RETURNING writes').bind(day, me.account).first();
+    if (!count || count.writes > MAX_WRITES) return no('Too many saves today. Entries stay on this phone and save tomorrow.', 429);
     const row = await db.prepare(`INSERT INTO docs (account, path, col, body, rev, at) VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(rev), 0) + 1 FROM docs WHERE account = ?1), ?5)
       ON CONFLICT (account, path) DO UPDATE SET body = excluded.body, rev = excluded.rev, at = excluded.at RETURNING rev`)
-      .bind(me.account, path, path.slice(0, path.lastIndexOf('/')), body, Date.now()).first();
+      .bind(w.owner, real, real.slice(0, real.lastIndexOf('/')), body, Date.now()).first();
     return json({ rev: row.rev }, 200, me.renew);
   }
   return no('Not found.', 404);

@@ -23,16 +23,22 @@ Live at https://sandtracker.bid: the Cloudflare Worker `sand-tracker` with the d
 
 ## Accounts
 
-Anyone can make an account on the site with a username and password, and sees only their own data. There's no email: a recovery code, shown once, is the way back in after a forgotten password.
+Anyone can make an account on the site with a username and password, and sees only their own data and the pads they're invited to. There's no email: a recovery code, shown once, is the way back in after a forgotten password.
 
 - The phone turns the password into a key (PBKDF2, 600,000 rounds) and sends only that; the server keeps a salted hash of it.
 - 10 sign-in tries per 15 minutes from one place, 10 new accounts a day from one place, 200 accounts in all, 5,000 saves a day per account (`src/worker.js`).
 - A new password signs every other device out. Deleting an account deletes its data.
 
+## People on a pad
+
+Whoever makes a pad can invite people with a link (`/#join=<secret>`, good for a week). Operators can see everything on it, coordinators can also change it, and management can also invite, change roles and remove people. Operator links work for up to 50 people, the others for one. The server checks the role on every request (`where` in `src/worker.js`); the app only hides what it would refuse.
+
+A shared pad shows up for the person as a site named by their share's id (`shr_...`). Profiles (name, job, shift, phone) are shown to people on the same pad.
+
 ## How it saves
 
 Documents at `sites/<id>` and `sites/<id>/items/<id>`, where `kind` is silo, well, stage, load or draw. Edits show at once, wait on the phone until they're saved, and retry. Devices check for each other's changes every 15 seconds.
 
-Ticket photos go to a private R2 bucket, `sand-tracker-tickets`, under the account that took them; with no signal they wait on the phone. Workers AI reads them (`READERS` in `src/worker.js`), 150 a day per account.
+Ticket photos go to a private R2 bucket, `sand-tracker-tickets`, under the pad owner's account; with no signal they wait on the phone. Workers AI reads them (`READERS` in `src/worker.js`), 150 a day per account.
 
 No site data is kept in this repo.
