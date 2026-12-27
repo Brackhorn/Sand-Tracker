@@ -9,6 +9,7 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - **From a screenshot:** reads silo weights and truck orders off a screenshot of another silo or trucking system. Silos are matched by name. Each truck is matched to one that's already here, fills in one that was ordered without details, or is added as new. Everything is checked before it saves, and the screenshot isn't kept.
 - **Totals:** total trucks and total stages done, on every page.
 - **Stage post:** after a stage ends, makes the update ready to send or copy: stage, start and end, each silo out of 8, trucks at location, and trucks on the way by sand. Trucks can be marked at location. Stage numbers can count the whole pad or each well.
+- **Ask:** a chat on every page of a pad for questions like "How much 100 mesh is left?", "Enough sand for Black?" or "How do I finish a stage?". The AI (`askIt` in `src/worker.js`) only sorts what the question is about; the app works out every number itself, and an answer in the AI's own words is dropped if it has a number the pad doesn't. It can't change anything, questions aren't kept, and it takes 100 a day for the whole site.
 - **Shift report:** one tap copies silo levels, well stages and the last 12 hours as text.
 
 ## Files
@@ -16,7 +17,7 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - `public/`: the app. `index.html` is all of it, `web.js` does sign-in and saving, `sw.js` opens it with no signal.
 - `src/worker.js`: the Cloudflare Worker behind it: accounts, sign-ins, and the saved data (a D1 database).
 - `wrangler.jsonc`: the Cloudflare setup.
-- `test/app.py` and `test/post.py` test the app; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
+- `test/app.py`, `test/post.py` and `test/ask.py` test the app; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
 - `claude-copy.py`: makes the version that runs inside Claude.
 
 ## Where it runs

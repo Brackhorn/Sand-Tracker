@@ -212,6 +212,7 @@ window.sandDb = {
   shrink,
   readTicket: blob => call('POST', 'read', blob),
   readScreen: (blob, sign) => call('POST', 'read?of=' + (sign ? 'sign' : 'screen'), blob),
+  ask: b => call('POST', 'ask', b),
   async savePhoto(id, blob, site) { const data = await blob.arrayBuffer(); await photos('readwrite', s => s.put({ account: me.account, site, data }, id)); sendPhotos(); },
   async photoUrl(id, site) { const p = await photos('readonly', s => s.get(id)).catch(() => null); return p ? URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' })) : `/api/photo?id=${id}&s=${site}`; },
   async deletePhoto(id, site) { await photos('readwrite', s => s.delete(id)).catch(() => {}); await call('DELETE', `photo?id=${id}&s=${site}`); },

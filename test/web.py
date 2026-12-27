@@ -5,7 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]; U = 'http://localhost:8799';
 tmp = tempfile.mkdtemp()
 cfg = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / 'wrangler.jsonc').read_text(), flags=re.M)); cfg.pop('ai'); cfg.pop('routes'); cfg['main'] = 'test-worker.js'; cfg['services'] = []
 (ROOT / 'test-worker.js').write_text('''import app from './src/worker.js';
-const AI = { async run(m, q) { const u = q.messages[0].content[1].image_url.url; if (!u.startsWith('data:image/jpeg;base64,')) throw 1; if (globalThis.down) throw new Error('down');
+const AI = { async run(m, q) { if (typeof q.messages[0].content === 'string') { globalThis.lastAsk = q.messages[0].content; if (globalThis.down) throw new Error('down'); if (/weird/.test(q.messages[0].content)) return { response: 'no idea' }; return { response: '```json\\n{"how":"finish","about":"","answer":"<b>x</b>"}\\n```' }; } const u = q.messages[0].content[1].image_url.url; if (!u.startsWith('data:image/jpeg;base64,')) throw 1; if (globalThis.down) throw new Error('down');
   if (globalThis.sign) { const k = globalThis.sign, u = q.messages[0].content[1].image_url.url, seen = globalThis.seen ||= []; if (!seen.includes(u)) seen.push(u); if (!q.messages[0].content[0].text.includes('lit red display') || /[0-9]{2}/.test(q.messages[0].content[0].text)) throw 1; const S = seen.indexOf(u) ? k === 3 ? [['A1', 171], ['A2', 155]] : [['B1', 38], ['B2', 199]] : [['A1', m.includes('gemma') ? 177 : k === 2 ? 171 : 1227], ['A2', 155]]; return { response: JSON.stringify({ silos: S.map(([name, weight]) => ({ name, weight, unit: 'T' })), orders: [] }) }; }
   if (q.messages[0].content[0].text.includes('frac sand app')) return globalThis.orders ? { response: ORDERS } : { response: '{"is_silo_screen":true,"silos":[{"name":"SILO A1","weight":"212,440","unit":"lb","sand":"100 mesh"},{"name":"a2","weight":98.5,"unit":"ton"},{"name":"B1","weight":0,"unit":"lb"},{"name":"B2","weight":null},{"name":"<i>Spare</i>","weight":5000,"unit":"lb"}]}' };
   return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
@@ -243,6 +243,12 @@ try:
         g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#tot').textContent.includes('2 coming')")
         g.click('nav [data-id=site]'); g.click('[data-a=account]'); g.wait_for_selector('text=Signed in as driver.one'); g.screenshot(path=tmp + '/account.png'); g.click('[data-to=password]'); g.fill('#a-pw', 'brand new pass'); g.fill('#a-new', PW); g.click('#signin .go'); saved(g); g.click('#signin .go'); g.wait_for_selector('#signin', state='detached')
         ck = next(k for k in c.cookies() if 'sand' in k['name']); H['cookie'] = f"{ck['name']}={ck['value']}"; assert req('GET', '/api/docs?c=sites', **H)[0] == 200
+        # the Ask helper: signed in and on the pad only, what the AI sends is tidied, and 100 a day for the whole site
+        askq = lambda q, hh=None, **k: req('POST', '/api/ask', json.dumps({'site': 'moved1', 'q': q, 'facts': 'Silo A1: 5 lb', 'silos': 'A1', **k}).encode(), **{**(hh or H), 'content-type': 'application/json'})
+        g.click('nav [data-id=silos]'); g.click('#ask'); g.fill('#f-ask', 'how do i end one'); g.press('#f-ask', 'Enter'); g.wait_for_selector('.an:has-text("Finish it from the Wells page")'); g.click('.hd [data-a=close]')
+        s, t, _ = askq('hi'); assert s == 200 and json.loads(t) == {'about': 'how', 'sand': '', 'silo': '', 'well': '', 'find': '', 'how': 'finish', 'answer': ''}, t
+        assert askq('hi', {'x-sand': H['x-sand']})[0] == 401 and askq('hi', site='shr_nope')[0] == 403 and askq(' ')[0] == 400 and askq('x', facts='y' * 13000)[0] == 400 and askq('weird')[0] == 503 and req('GET', '/api/ask', **H)[0] == 404
+        cs = [askq('hi')[0] for _ in range(100)]; assert cs[0] == 200 and cs[-1] == 429 and cs.count(200) in (96, 97), cs.count(200)
         # signing out ends the session itself and clears the phone
         g.click('nav [data-id=site]'); g.click('[data-a=signOut]'); g.wait_for_selector('#signin'); assert req('GET', '/api/docs?c=sites', **H)[0] == 401 and 'Moved' not in g.evaluate('JSON.stringify(localStorage)')
         assert not errs, errs; b.close()
