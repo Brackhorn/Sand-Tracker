@@ -7,7 +7,7 @@
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sand Tracker">
 <meta name="theme-color" content="#e6bd7c" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#4b3820" media="(prefers-color-scheme:dark)">
-<style>#signin{position:fixed;inset:0;z-index:20;background:var(--head);display:grid;place-items:center;padding:24px;overflow:auto}#signin form{display:grid;gap:16px;width:100%;max-width:360px}#signin h1{font-size:44px}#signin p:empty{display:none}</style>
+<style>#signin{position:fixed;inset:0;z-index:20;background:var(--head);display:grid;place-items:center;padding:24px;overflow:auto}#signin form{display:grid;gap:16px;width:100%;max-width:360px}#signin h1{font-size:44px}#signin p:empty{display:none}#signin [role=alert]{font-weight:600}#signin button:not(.go){background:color-mix(in srgb,var(--bg) 55%,transparent)}#a-codeis{font:700 26px/1.3 ui-monospace,monospace;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}</style>
 <!--/web-->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -140,7 +140,7 @@ function vSite(){const o=Object.entries(S()).sort((a,b)=>b[1].created-a[1].creat
  <section><div class="row sp"><h2>Silos</h2><button class="txt" data-a="addSilo">Add silo</button></div><ul class="list">${silos().map(s=>`<li><button class="open" data-a="siloEdit" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(mesh(s.mesh))}</span></button></li>`).join('')}</ul></section>
  <section><div class="row sp"><h2>Wells</h2><button class="txt" data-a="addWell">Add well</button></div><ul class="list">${wells().map(w=>`<li><button class="open" data-a="wellEdit" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><span>${w.total?w.total+' stages':'Total stages not known'}</span></button></li>`).join('')}</ul></section>
  <section><div class="row sp"><h2>Sites</h2><button class="txt" data-a="newSite">New site</button></div><ul class="list">${o.map(([id,s])=>`<li><div style="flex:1"><b>${esc(s.name)}</b><div class="sm dim">${esc(s.type)}</div></div>${id===sid?'<span class="dim">Open now</span>':`<button data-a="switch" data-id="${esc(id)}">Open</button>`}</li>`).join('')}</ul></section>
- <section><h2>Move or back up</h2><p class="dim">Copies this site with its silos, wells and trucks as text you can keep or bring into the app somewhere else.</p><div class="acts"><button data-a="copySite">Copy this site</button><button data-a="bring">Bring in a site</button></div>${window.sandDb?.signOut?'<div class="acts"><button data-a="signOut">Sign out</button></div>':''}</section>`}
+ <section><h2>Move or back up</h2><p class="dim">Copies this site with its silos, wells and trucks as text you can keep or bring into the app somewhere else.</p><div class="acts"><button data-a="copySite">Copy this site</button><button data-a="bring">Bring in a site</button></div></section>${window.sandDb?.signOut?'<section><h2>Your account</h2><div class="acts"><button data-a="account">Password and account</button><button data-a="signOut">Sign out</button></div></section>':''}`}
 const tabs={silos:['Silos',vSilos],wells:['Wells',vWells],trucks:['Trucks',vTrucks],site:['Site',vSite]};
 function render(){all=Object.fromEntries(Object.entries(I()).map(([id,v])=>[id,{...v,id}]));site=S()[sid]||null;note();
  $('nav').hidden=!site;$('#find').hidden=!site||tab!=='trucks';
@@ -225,6 +225,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  else if(a==='addSilo')open('siloEdit');else if(a==='addWell')open('wellEdit');
  else if(a==='report'){const t=report();open('report');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied. Paste it into Teams or a text.'),()=>say('Couldn’t copy. Press and hold the text to copy it.'))}
  else if(a==='copySite'){const t=copyText();open('copySite');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied.'),()=>{$('#f-out').select();say('Couldn’t copy. Press and hold the text, then Select All and Copy.')})}
+ else if(a==='account')window.sandDb.account();
  else if(a==='signOut'){if(Object.keys(box).length)say('Some entries haven’t saved yet. Wait for signal, then sign out.');else window.sandDb.signOut().catch(e=>say(e.message))}
  else if(sheets[a])open(a,id)});
 document.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),d=e.target.dataset.site,s=sheet;let err;
