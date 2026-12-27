@@ -5,6 +5,8 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - **Silos:** drawn filling with sand, 8 trucks to a silo, with trucks on the way striped and a warning past 8. Each truck can have a PO, weight and driver. Sandmax sites start with silos A1, A2, B1 and B2; Solaris sites with 1 to 6 or 7 to 12.
 - **Wells:** current stage, stages left, pounds pumped against plan by mesh, start and end times. Works when the stage number or the total isn't known; either can be filled in later.
 - **Trucks:** a searchable log of every truck.
+- **Tickets:** take a picture of the sand ticket and it fills in the weight, ticket, PO, truck number and driver for you to check. The photo is saved with the truck and can be found by any of those, the silo or the date.
+- **Totals:** total trucks and total stages done, on every page.
 - **Shift report:** one tap copies silo levels, well stages and the last 12 hours as text.
 
 ## Files
@@ -30,5 +32,7 @@ Anyone can make an account on the site with a username and password, and sees on
 ## How it saves
 
 Documents at `sites/<id>` and `sites/<id>/items/<id>`, where `kind` is silo, well, stage, load or draw. Edits show at once, wait on the phone until they're saved, and retry. Devices check for each other's changes every 15 seconds.
+
+Ticket photos go to a private R2 bucket, `sand-tracker-tickets`, under the account that took them; with no signal they wait on the phone. Workers AI reads them (`READERS` in `src/worker.js`), 150 a day per account.
 
 No site data is kept in this repo.
