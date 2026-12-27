@@ -150,7 +150,16 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
 const ASK_SCREEN = `This is a screenshot or photo of a screen from a frac sand app. It may show silos with the weight of sand in each, a list of truck orders or loads, or both. Copy what is shown, exactly as printed, and answer with only a JSON object:
 {"silos": [{"name": "the silo's name or number", "weight": the weight of sand in it now as a number, "unit": "lb" or "ton"}],
 "orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "PO number", "truck": "truck, tractor or unit number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown"}]}
-Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. It may instead be a photo of a lit sign on the silos themselves, with red lines such as "1  71%  177T": a line number, percent full, then tons (T). There, take one silo from each line, use the tons as its weight with unit "ton", and name it with the label painted on the sign: on a sign marked A1 and A2, line 1 is A1 and line 2 is A2; on one marked B1 and B2, line 1 is B1 and line 2 is B2. Use an empty list for what isn't on the screen. Read every line and column of each load, and fill in every field that is printed for it, the PO and truck included; leave out only what isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. Never guess or work anything out.`;
+Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Read every line and column of each load, and fill in every field that is printed for it, the PO and truck included; leave out only what isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. Never guess or work anything out.`;
+// The lit sign on the silos. No sample numbers in here: a reader that can't make out the picture will hand a sample back as if it saw it.
+const ASK_SIGN = `This is a photo of a sign on frac sand silos. Two silo names are painted on it, one at each side, and a lit red display has two lines. Each line is a line number, then percent full, then tons of sand followed by the letter T. Copy the display digit by digit and answer with only a JSON object:
+{"silos": [{"name": "silo name painted on the sign", "percent": the percent on that line, "weight": the tons on that line, "unit": "ton"}], "orders": []}
+Line 1 is the silo whose painted name ends in 1 and line 2 is the one whose name ends in 2. If you can't clearly see the display, or a painted name, or any digit of a number, use null for it. Never guess.`;
+function agree(a, b) { // two readers have to see the same weight, or it's left for a person to type
+  if (!a || !b) return null;
+  const key = n => n.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^SILO/, ''), other = new Map(b.silos.map(s => [key(s.name), s.lb]));
+  return { silos: a.silos.map(s => ({ ...s, lb: s.lb !== null && s.lb <= 6e5 && other.get(key(s.name)) === s.lb ? s.lb : null })), orders: [] };
+}
 function tidyScreen(x) {
   let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
   if (!o || typeof o !== 'object' || (!Array.isArray(o.silos) && !Array.isArray(o.orders))) return null;
@@ -163,16 +172,18 @@ function tidyScreen(x) {
     .filter(r => r.ord || r.tno || r.po || r.trk || r.driver || r.silo || r.sand);
   return { silos: orders.length ? silos.filter(s => s.lb !== null) : silos, orders }; // a silo named only as where a truck is going isn't a reading
 }
-async function readPicture(req, env, me, screen) {
+async function readPicture(req, env, me, screen, sign) {
   if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the pictures it can read today. Type the numbers in.', 429);
   const b = await jpeg(req); if (!b) return no('That photo can’t be read.');
   let s = ''; for (let i = 0; i < b.length; i += 8190) s += btoa(String.fromCharCode(...b.subarray(i, i + 8190)));
-  for (const model of READERS) {
+  const read = async model => {
     try {
-      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: screen ? ASK_SCREEN : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: screen ? 5000 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
-      const o = (screen ? tidyScreen : tidy)(r.response ?? r.choices?.[0]?.message?.content); if (o) return json(o);
-    } catch (e) { console.error(model, e); }
-  }
+      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: sign ? ASK_SIGN : screen ? ASK_SCREEN : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: screen ? 5000 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+      return (screen ? tidyScreen : tidy)(r.response ?? r.choices?.[0]?.message?.content);
+    } catch (e) { console.error(model, e); return null; }
+  };
+  if (sign) { const o = agree(...await Promise.all(READERS.map(read))); if (o) return json(o); }
+  else for (const model of READERS) { const o = await read(model); if (o) return json(o); }
   return no(screen ? 'Couldn’t read this one. Try another screenshot, with fewer trucks on it if the list is long.' : 'Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
 }
 
@@ -315,7 +326,7 @@ async function api(req, env) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
-  if (at === 'read' && m === 'POST') return readPicture(req, env, me, url.searchParams.get('of') === 'screen');
+  if (at === 'read' && m === 'POST') { const of = url.searchParams.get('of'); return readPicture(req, env, me, of === 'screen' || of === 'sign', of === 'sign'); }
   if (at === 'off' && m === 'POST') return daysOff(req, env, me);
   if ((at === 'people' && m === 'GET') || (PEOPLE.includes(at) && m === 'POST')) return people(at, req, env, me, url);
   if (at !== 'docs') return no('Not found.', 404);

@@ -6,12 +6,12 @@ tmp = tempfile.mkdtemp()
 cfg = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / 'wrangler.jsonc').read_text(), flags=re.M)); cfg.pop('ai'); cfg.pop('routes'); cfg['main'] = 'test-worker.js'; cfg['services'] = []
 (ROOT / 'test-worker.js').write_text('''import app from './src/worker.js';
 const AI = { async run(m, q) { const u = q.messages[0].content[1].image_url.url; if (!u.startsWith('data:image/jpeg;base64,')) throw 1; if (globalThis.down) throw new Error('down');
-  if (globalThis.sign) { const S = [[['A1', 177], ['A2', 155]], [['B1', 38], ['B2', 199]], [['A1', 177], ['A2', 155]], [['B1', 38], ['B2', 199]], [['A1', 171], ['A2', 155]]][globalThis.sign++ - 1]; return { response: JSON.stringify({ silos: S.map(([name, weight]) => ({ name, weight, unit: 'T' })), orders: [] }) }; }
+  if (globalThis.sign) { const k = globalThis.sign, u = q.messages[0].content[1].image_url.url, seen = globalThis.seen ||= []; if (!seen.includes(u)) seen.push(u); if (!q.messages[0].content[0].text.includes('lit red display') || /[0-9]{2}/.test(q.messages[0].content[0].text)) throw 1; const S = seen.indexOf(u) ? k === 3 ? [['A1', 171], ['A2', 155]] : [['B1', 38], ['B2', 199]] : [['A1', k === 2 && m.includes('gemma') ? 171 : 177], ['A2', 155]]; return { response: JSON.stringify({ silos: S.map(([name, weight]) => ({ name, weight, unit: 'T' })), orders: [] }) }; }
   if (q.messages[0].content[0].text.includes('frac sand app')) return globalThis.orders ? { response: ORDERS } : { response: '{"is_silo_screen":true,"silos":[{"name":"SILO A1","weight":"212,440","unit":"lb","sand":"100 mesh"},{"name":"a2","weight":98.5,"unit":"ton"},{"name":"B1","weight":0,"unit":"lb"},{"name":"B2","weight":null},{"name":"<i>Spare</i>","weight":5000,"unit":"lb"}]}' };
   return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
 const ORDERS = JSON.stringify({ silos: [], orders: [{ order: 5001, truck: 'T-1', driver: 'Ann <b>Lee</b>', silo: 'Silo A1', weight: 24.5, unit: 'ton', status: 'En route' }, { order: '5002', silo: 'A1', status: 'Loading' }, { silo: 'A1', status: 'Loading' },
   { order: '5003', sand: '100 MESH', status: 'Dispatched' }, { order: '#5001', truck: 'T-1', silo: 'A1' }, { order: '5004', silo: 'Z9', status: 'Undelivered' }, { order: '5005', silo: 'A1', status: 'Delivered' }, { order: '5006', silo: 'B2', weight: '49,000', unit: 'lb', po: null }] });
-export default { fetch(r, e) { if (r.url.endsWith('/api/test-sign')) { globalThis.sign = globalThis.sign ? 0 : 1; return new Response('ok'); } if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
+export default { fetch(r, e) { if (r.url.endsWith('/api/test-sign')) { globalThis.sign = ((globalThis.sign || 0) + 1) % 4; globalThis.seen = []; return new Response('ok'); } if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
 (ROOT / 'test-wrangler.json').write_text(json.dumps(cfg))
 srv = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', 'test-wrangler.json', '--local', '--port', '8799', '--persist-to', tmp], cwd=ROOT,
                        stdout=open(tmp + '/log', 'w'), stderr=subprocess.STDOUT, start_new_session=True, env={**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'CI': '1'})
@@ -111,8 +111,12 @@ try:
         with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
         fc.value.set_files(signs('a', 'b')); g.wait_for_selector('text=Read 4 of your 4 silos'); assert [g.input_value(f'#f-v-silo-{i}') for i in (1, 2, 3, 4)] == ['354,000', '310,000', '76,000', '398,000']
         assert g.evaluate("(()=>{const i=document.querySelector('#sc-pic');return i.naturalWidth>i.naturalHeight})()"), 'the sign, not the whole photo'; g.wait_for_timeout(150); g.screenshot(path=tmp + '/sign.png'); g.click('[data-a=close]')
-        with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
-        fc.value.set_files(signs('a', 'b', 'a')); g.wait_for_selector('text=don’t agree on A1'); assert g.input_value('#f-v-silo-1') == '' and g.input_value('#f-v-silo-2') == '310,000'; g.click('[data-a=close]'); req('GET', '/api/test-sign')
+        def pick(*n):
+            req('GET', '/api/test-sign')
+            with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
+            fc.value.set_files(signs(*n))
+        pick('a'); g.wait_for_selector('text=Read 1 of your 4 silos'); assert g.input_value('#f-v-silo-1') == '' and g.input_value('#f-v-silo-2') == '310,000' and 'A1, weight not readable' in g.inner_text('#sc-more'); g.click('[data-a=close]') # the two readers saw different numbers
+        pick('a', 'b'); g.wait_for_selector('text=don’t agree on A1'); assert g.input_value('#f-v-silo-1') == '' and g.input_value('#f-v-silo-2') == '310,000'; g.click('[data-a=close]'); req('GET', '/api/test-sign')
         # truck orders off a screenshot: filled into the ones ordered without details, added when new, never counted twice
         load_ = lambda: {d['id']: d['data'] for d in json.loads(req('GET', '/api/docs?c=sites/moved1/items', **H)[1])['docs'] if d['data'] and d['data']['kind'] == 'load'}; H = {**J, 'x-sand': g.evaluate("JSON.parse(localStorage['swt-user']).account"), 'cookie': next(f"{k['name']}={k['value']}" for k in c.cookies() if 'sand' in k['name'])}
         was = load_(); req('GET', '/api/test-orders'); blank = [k for k, v in was.items() if not v['inAt'] and not v.get('tno') and not v.get('trk')]; print('blank', len(blank))
