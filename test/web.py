@@ -115,6 +115,7 @@ try:
             req('GET', '/api/test-sign')
             with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
             fc.value.set_files(signs(*n))
+        assert g.evaluate("async b=>(await sandDb.findSign(new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'image/jpeg'})))===null", __import__('base64').b64encode((ROOT / 'test/screens/screen-f.jpg').read_bytes()).decode()), 'a red block on a computer screen is not the sign'
         pick('a'); g.wait_for_selector('text=Read 1 of your 4 silos'); assert g.input_value('#f-v-silo-1') == '' and g.input_value('#f-v-silo-2') == '310,000' and 'A1, weight not readable' in g.inner_text('#sc-more'); g.click('[data-a=close]') # the two readers saw different numbers
         pick('a', 'b'); g.wait_for_selector('text=don’t agree on A1'); assert g.input_value('#f-v-silo-1') == '' and g.input_value('#f-v-silo-2') == '310,000'; g.click('[data-a=close]'); req('GET', '/api/test-sign')
         # truck orders off a screenshot: filled into the ones ordered without details, added when new, never counted twice

@@ -186,6 +186,9 @@ async function findSign(file) {
     if (!best || n > best.n) best = { n, x: a, y: t, w: e - a + 1, h: m - t + 1 };
   }
   if (!best || best.w < 12 || best.w > w * .8 || best.w < best.h * 1.3 || best.w > best.h * 9 || best.n < best.w * best.h * .3) return null;
+  let white = 0; // the sign has bright numbers in it; a plain red block or button on a computer screen doesn't
+  for (let j = best.y; j < best.y + best.h; j++) for (let i = best.x; i < best.x + best.w; i++) { const p = (j * w + i) * 4; if (d[p] > 190 && d[p + 1] > 90 && d[p + 2] > 90) white++; }
+  if (white < best.w * best.h * .1) return null;
   const L = Math.max(0, best.x - best.w * 1.15) / k, T = Math.max(0, best.y - best.h * 2.4) / k, R = Math.min(w, best.x + best.w * 2.15) / k, B = Math.min(h, best.y + best.h * 2.2) / k, z = Math.min(3, 1400 / (R - L)), o = document.createElement('canvas');
   o.width = Math.round((R - L) * z); o.height = Math.round((B - T) * z); const y = o.getContext('2d'); y.imageSmoothingQuality = 'high'; y.drawImage(img, L, T, R - L, B - T, 0, 0, o.width, o.height);
   return new Promise(ok => o.toBlob(ok, 'image/jpeg', .88));
