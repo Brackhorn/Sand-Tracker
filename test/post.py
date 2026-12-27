@@ -1,6 +1,6 @@
 """The stage post, trucks at location, and stage numbers that count the whole pad: python3 test/post.py"""
 import pathlib, os, tempfile
-PAGE=(pathlib.Path(__file__).resolve().parents[1]/"public"/"index.html").as_uri(); os.chdir(tempfile.mkdtemp())
+PAGE=(pathlib.Path(__file__).resolve().parents[1]/"public"/"index.html").as_uri(); T_=tempfile.mkdtemp(); os.chdir(T_); print(T_)
 import glob, os, re, json, time
 from playwright.sync_api import sync_playwright
 F=''
@@ -9,7 +9,7 @@ for f in sorted(glob.glob('/opt/frame-emulator/run/**/*.woff2',recursive=True)):
     if n and 'italic' not in b and '-ext-' not in b: w=re.search(r'-(\d00)-',b); F+=f"@font-face{{font-family:{n};src:url(file://{f});font-weight:{w[1] if w else '100 900'}}}"
 now=int(time.time()*1000); H=3600000
 def site(kind,wells,stages=(),silos=None):
-    P='sites/s/items/'; D={'sites/s':{'name':'Battalion','type':kind,'truckLb':50000,'meshes':['100 mesh','40/70'],'created':1}}
+    P='sites/s/items/'; D={'sites/s':{'name':'Test Pad','type':kind,'truckLb':50000,'meshes':['100 mesh','40/70'],'created':1}}
     silos=silos or [('A1','100 mesh',385633),('A2','40/70',310625),('B1','100 mesh',59200),('B2','40/70',398093)]
     for i,(n,m,l) in enumerate(silos,1): D[P+f'silo-{i}']={'kind':'silo','name':n,'mesh':m,'order':i,'baseLb':l,'baseAt':now-60000}
     for i,(n,num,tot) in enumerate(wells,1): D[P+f'well-{i}']={'kind':'well','name':n,'order':i,'total':tot,'now':num,'plan':[{'mesh':'100 mesh','lb':150000},{'mesh':'40/70','lb':200000}] if tot else []}
@@ -27,7 +27,7 @@ with sync_playwright() as p:
     base=int(time.time()*1000); end_=base-60000; st_=end_-140*60000
     P='sites/s/items/'
     def pad():
-        d={'sites/s':{'name':'Battalion','type':'Sandmax','truckLb':50000,'meshes':['100 mesh','40/70'],'created':1,'padTotal':184,'padDone':73,'padAt':st_+60000}}
+        d={'sites/s':{'name':'Test Pad','type':'Sandmax','truckLb':50000,'meshes':['100 mesh','40/70'],'created':1,'padTotal':184,'padDone':73,'padAt':st_+60000}}
         for i,(n,m,l) in enumerate([('A1','100 mesh',385540),('A2','40/70',310635),('B1','100 mesh',0),('B2','40/70',398093)],1): d[P+f'silo-{i}']={'kind':'silo','name':n,'mesh':m,'order':i,'baseLb':l,'baseAt':base-9e5,'cone':False}
         for i,(n,now_) in enumerate([('Black',None),('White',None),('Blue',74),('Red',None)],1): d[P+f'well-{i}']={'kind':'well','name':n,'order':i,'total':0,'now':now_,'plan':[]}
         for i in range(7): d[P+f'l{i}']={'kind':'load','silo':'silo-3','mesh':'100 mesh','at':st_,'inAt':base-(600000-i) if i<3 else 0,'lb':[48800,54900,49540][i] if i<3 else 0,'po':'','driver':''}
@@ -37,6 +37,25 @@ with sync_playwright() as p:
     g=go(pad()); N=lambda:g.locator('#view .silos b').all_inner_texts(); g.click('#view .silos [data-id=silo-1]'); g.click('#sheet [data-a=siloEdit]'); g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert 'Tap again to remove A1' in g.inner_text('#toast') and len(N())==4; g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert N()==['A2','B1','B2']
     g.click('nav [data-id=site]'); g.click('[data-a=addSilo]'); assert g.input_value('#f-name')=='A1'; g.select_option('#f-mesh','100 mesh'); g.fill('#f-lv','417000'); g.click('#sheet form>.go'); g.click('nav [data-id=silos]'); assert N()==['A1','A2','B1','B2'],N()
     g.click('#view .silos [data-id=silo-3]'); g.click('#sheet [data-a=siloEdit]'); g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert '4 trucks coming to it' in g.inner_text('#toast'); g.click('#sheet [data-a=close]')
+    # the sand schematic: which silo runs 1st and 2nd, how much, and what it leaves; made-up numbers
+    def two():
+        d=pad(); del d[P+'st']; d[P+'silo-3']['baseLb']=351000
+        for i in range(7): del d[P+f'l{i}']
+        for i,pl in ((1,[('100 mesh',233000),('40/70',233500)]),(2,[('100 mesh',466000)]),(3,[('100 mesh',466000)]),(4,[('100 mesh',233000),('40/70',233500)])): d[P+f'well-{i}'].update(plan=[{'mesh':m,'lb':l} for m,l in pl],now=None)
+        return d
+    for w in (320,390):
+        g=go(two(),w); g.click('nav [data-id=wells]'); assert '100 mesh 233,000 lb, 40/70 233,500 lb' in g.inner_text('#view'); g.screenshot(path=f'sch-wells-{w}.png',full_page=True); g.click('#view .setb [data-a=sch]')
+        assert g.locator('.sc b').all_inner_texts()==['B2','A2','B1','A1']; C=lambda s:g.inner_text(f'.sc[data-s=silo-{s}]').split('\n')
+        g.click('[data-a=schFill]'); g.wait_for_timeout(60); assert [g.input_value(f'#f-r-silo-{i}') for i in (1,2,3,4)]==['','233,500','233,000',''],C(3)
+        g.fill('#f-r-silo-2',''); g.fill('#f-r-silo-3',''); g.fill('#f-r-silo-1','233,000'); g.fill('#f-r-silo-4','200,000'); assert '33,500 lb short of the plan' in g.inner_text('#sch-sum'); g.fill('#f-r-silo-4','233,500')
+        a=' '.join(C(1)); assert '1st' in a and '413,040' in a and '83.8%' in a and '180,040' in a and '33.2%' in a and '50.7%' in a, a; assert '2nd' in ' '.join(C(4)) and 'matches the plan' in g.inner_text('#sch-sum')
+        g.click('.sc[data-s=silo-4] .nth'); assert '1st' in ' '.join(C(4)); g.click('.sc[data-s=silo-4] button.nth'); assert '1st' in ' '.join(C(1))
+        g.evaluate("document.querySelector('#toast').hidden=true"); assert g.evaluate("(()=>{const e=document.querySelector('#sheet');return e.scrollWidth<=e.clientWidth})()"); g.screenshot(path=f'sch-{w}.png'); assert g.evaluate("[...document.querySelectorAll('.sch input')].every(i=>i.scrollWidth<=i.clientWidth)"); g.evaluate("document.querySelector('#sheet').scrollTop=9999"); g.screenshot(path=f'sch2-{w}.png'); g.fill('#f-r-silo-4','500000'); g.click('#sheet form>.go'); g.wait_for_timeout(60); assert 'B2 doesn’t have that much' in g.inner_text('#toast'); g.fill('#f-r-silo-4','233500'); g.click('#sheet form>.go'); g.wait_for_timeout(80); assert 'A1 1st, 233,000 lb. B2 2nd, 233,500 lb' in g.inner_text('#view')
+        # it goes with the stage when it starts, the next one counts what this one will take, and it fills in the finish
+        g.click('[data-a=start][data-id=well-1]'); assert g.input_value('#f-p0')=='233,000' and g.input_value('#f-p1')=='233,500'; g.click('#sheet form>.go'); g.wait_for_timeout(80); assert g.evaluate("D['sites/s/items/well-1'].sch.length")==0
+        g.screenshot(path=f'sch-run-{w}.png',full_page=True); O=g.evaluate('D'); O['sites/s']['shared']={'role':'operator','by':'Test'}; o=go(O,w); o.click('nav [data-id=wells]'); o.click('#view .setb [data-a=sch]'); o.wait_for_timeout(60); assert o.locator('.sch input').count()==0 and o.locator('#sheet .go').count()==0 and '180,040' in o.inner_text('.sc[data-s=silo-1]') and o.locator('.sc span.nth').all_inner_texts()==['2nd','','','1st'],o.inner_text('#sheet'); o.screenshot(path=f'sch-op-{w}.png')
+        g.click('#view .setb [data-a=sch]'); g.select_option('#f-schw','well-2'); g.wait_for_timeout(60); assert '180,040' in ' '.join(C(1)) and 'once the running stage' in g.inner_text('#sheet'); g.click('[data-a=schFill]'); g.wait_for_timeout(60); assert '116,460' not in g.inner_text('#sheet') and 'matches the plan' in g.inner_text('#sch-sum'),g.inner_text('#sheet'); g.click('#sheet [data-a=close]')
+        g.click('[data-a=finish]'); g.click('[data-a=fill]'); assert [g.input_value(f'#f-s-silo-{i}') for i in (1,2,3,4)]==['233,000','','','233,500']; g.click('#sheet form>.go'); g.wait_for_selector('#f-post'); g.click('[data-a=close]'); g.click('nav [data-id=silos]'); g.click('#view .silos [data-id=silo-1]'); assert '152,540' in g.inner_text('#sheet'); g.click('#sheet [data-a=close]')
     for w in (320,390):
         g=go(pad(),w); T=lambda s='#view':g.inner_text(s); V=lambda:g.input_value('#f-post')
         g.click('nav [data-id=wells]'); print(T('#right')); g.screenshot(path=f'pw-{w}.png'); v=T(); assert '74\nof 184' in v and '110 stages left on the pad' in v, v; print(v.replace(chr(10),' | ')[:900])
