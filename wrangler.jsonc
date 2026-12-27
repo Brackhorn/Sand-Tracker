@@ -11,5 +11,7 @@
   // Ticket photos (private), and the AI that reads them
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "sand-tracker-tickets" }],
   "ai": { "binding": "AI" },
+  // Ends stages that were set to end by themselves
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true }
 }

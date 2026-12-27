@@ -481,7 +481,29 @@ async function api(req, env) {
   return no('Not found.', 404);
 }
 
+// A running stage can be set to end by itself at a time (autoEnd), but only if nobody has touched the pad since that was set. It ends at that
+// time with the sand its silos were going to give, and is marked (auto) so the app asks someone to check it. Any change since means someone is on it.
+async function endDue(env, now = Date.now()) {
+  const db = env.DB; await setup(db);
+  const { results } = await db.prepare("SELECT account, path, col, body, rev FROM docs WHERE body IS NOT NULL AND json_extract(body, '$.kind') = 'stage' AND json_extract(body, '$.autoEnd') > 0 AND json_extract(body, '$.autoEnd') <= ?").bind(now).all();
+  for (const r of results) try {
+    const { autoEnd, ...s } = JSON.parse(r.body), id = r.path.slice(r.col.length + 1), pad = r.col.slice(0, r.col.lastIndexOf('/'));
+    // each write goes in only while the stage is still just as it was read, so someone ending it at the same moment wins
+    const put = (path, o, at) => db.prepare(`INSERT INTO docs (account, path, col, body, rev, at) SELECT ?1, ?2, ?3, ?4, (SELECT MAX(rev) + 1 FROM docs WHERE account = ?1), ?5 WHERE EXISTS (SELECT 1 FROM docs WHERE account = ?1 AND path = ?6 AND rev = ?7)
+      ON CONFLICT (account, path) DO UPDATE SET body = excluded.body, rev = excluded.rev, at = excluded.at`).bind(r.account, path, r.col, JSON.stringify(o), at, r.path, r.rev);
+    const touched = await db.prepare('SELECT 1 FROM docs WHERE account = ? AND rev > ? AND (col = ? OR path = ?) LIMIT 1').bind(r.account, r.rev, r.col, pad).first();
+    if (s.end || touched || autoEnd < s.start) { await put(r.path, s, now).run(); continue; }
+    const items = (await db.prepare('SELECT path, body FROM docs WHERE account = ? AND col = ? AND body IS NOT NULL').bind(r.account, r.col).all()).results.map(x => ({ id: x.path.slice(r.col.length + 1), ...JSON.parse(x.body) }));
+    const gave = silo => items.filter(d => d.kind === 'draw' && d.stage === id && d.silo === silo).reduce((a, d) => a + d.lb, 0), out = [];
+    for (const x of s.sch || []) { const silo = items.find(i => i.id === x.silo && i.kind === 'silo'), lb = Math.round(x.lb - gave(x.silo)); if (silo && lb > 0) out.push(put(`${r.col}/auto-${rand(8)}`, { kind: 'draw', stage: id, well: s.well, silo: x.silo, mesh: silo.mesh, lb, at: autoEnd }, now)); }
+    const { id: wid, ...well } = items.find(i => i.id === s.well && i.kind === 'well') || {};
+    if (wid) out.push(put(`${r.col}/${wid}`, { ...well, now: s.n ? s.n + 1 : null }, now));
+    await db.batch([...out, put(r.path, { ...s, end: autoEnd, auto: true }, now)]);
+  } catch (e) { console.error('auto end', e); }
+}
+
 export default {
+  async scheduled(event, env) { await endDue(env); },
   async fetch(req, env) {
     if (!new URL(req.url).pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try { return await api(req, env); }
