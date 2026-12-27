@@ -182,9 +182,9 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
 // The picture isn't kept.
 const ASK_SCREEN = `This is a screenshot or photo of a screen from a frac sand app. It may show silos with the weight of sand in each, a list of truck orders or loads, or both. Copy what is shown, exactly as printed, and answer with only a JSON object:
 {"silos": [{"name": "the silo's name or number", "weight": the weight of sand in it now as a number, "unit": "lb" or "ton"}],
-"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "PO number", "truck": "truck, tractor or unit number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown"}],
+"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "PO number", "truck": "truck, tractor or unit number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown", "eta": "ETA date and time as shown"}],
 "orders_total": the count of all orders if the screen prints one, such as beside "All Statuses", as a number, else null}
-Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Read every line and column of each load, and fill in every field that is printed for it, the PO and truck included; leave out only what isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. A sheet that lists Total, Run and Leave for each silo is a plan for a stage, not weights: use empty lists for it. Never guess or work anything out.`;
+A heading over a group of loads, such as a sand type, applies to each load under it. Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Read every line and column of each load, and fill in every field that is printed for it, the PO and truck included; leave out only what isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. A sheet that lists Total, Run and Leave for each silo is a plan for a stage, not weights: use empty lists for it. Never guess or work anything out.`;
 // The lit sign on the silos. No sample numbers in here: a reader that can't make out the picture will hand a sample back as if it saw it.
 const ASK_SIGN = `This is a photo of a sign on frac sand silos. Two silo names are painted on it, one at each side, and a lit red display has two lines. Each line is a line number, then percent full, then tons of sand followed by the letter T. Copy the display digit by digit and answer with only a JSON object:
 {"silos": [{"name": "silo name painted on the sign", "percent": the percent on that line, "weight": the tons on that line, "unit": "ton"}], "orders": []}
@@ -202,9 +202,10 @@ function tidyScreen(x) {
   const silos = (o.silos || []).slice(0, 24).map(s => ({ name: t(s?.name, 30), lb: w(s?.weight, s?.unit) })).filter(s => s.name).map(s => ({ ...s, lb: s.lb !== null && s.lb <= 1e6 ? s.lb : null }));
   const orders = (o.orders || []).slice(0, 40).map(r => { let lb = w(r?.weight, r?.unit) || 0; if (lb > 0 && lb < 200) lb *= 2000; // tons with the unit missed
     const tno = t(r?.ticket).replace(/^#\s*/, ''), ord = t(r?.order).replace(/^#\s*/, '');
-    return { ord: ord === tno ? '' : ord, tno, po: t(r?.po), trk: t(r?.truck), driver: t(r?.driver), silo: t(r?.silo, 30), sand: t(r?.sand, 30), status: t(r?.status, 30), lb: lb >= 1000 && lb <= 200000 ? lb : 0 }; })
+    return { ord: ord === tno ? '' : ord, tno, po: t(r?.po), trk: t(r?.truck), driver: t(r?.driver), silo: t(r?.silo, 30), sand: t(r?.sand, 30), status: t(r?.status, 30), eta: t(r?.eta, 30), lb: lb >= 1000 && lb <= 200000 ? lb : 0 }; })
     .filter(r => r.ord || r.tno || r.po || r.trk || r.driver || r.silo || r.sand);
-  const all = Number(o.orders_total), total = o.orders_total != null && Number.isInteger(all) && all >= 0 && all < 1000 ? all : null;
+  const all = Number(o.orders_total), total = orders.some(r => r.eta) ? null : // the page of trucks with ETAs counts only the ones a driver has
+    o.orders_total != null && Number.isInteger(all) && all >= 0 && all < 1000 ? all : null;
   return { silos: orders.length ? silos.filter(s => s.lb !== null) : silos, orders, total }; // a silo named only as where a truck is going isn't a reading
 }
 async function readPicture(req, env, me, screen, sign) {
