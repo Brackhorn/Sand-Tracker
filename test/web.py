@@ -6,9 +6,11 @@ tmp = tempfile.mkdtemp()
 cfg = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / 'wrangler.jsonc').read_text(), flags=re.M)); cfg.pop('ai'); cfg.pop('routes'); cfg['main'] = 'test-worker.js'; cfg['services'] = []
 (ROOT / 'test-worker.js').write_text('''import app from './src/worker.js';
 const AI = { async run(m, q) { const u = q.messages[0].content[1].image_url.url; if (!u.startsWith('data:image/jpeg;base64,')) throw 1; if (globalThis.down) throw new Error('down');
-  if (q.messages[0].content[0].text.includes('silo monitoring')) return { response: '{"is_silo_screen":true,"silos":[{"name":"SILO A1","weight":"212,440","unit":"lb","sand":"100 mesh"},{"name":"a2","weight":98.5,"unit":"ton"},{"name":"B1","weight":0,"unit":"lb"},{"name":"B2","weight":null},{"name":"<i>Spare</i>","weight":5000,"unit":"lb"}]}' };
+  if (q.messages[0].content[0].text.includes('frac sand app')) return globalThis.orders ? { response: ORDERS } : { response: '{"is_silo_screen":true,"silos":[{"name":"SILO A1","weight":"212,440","unit":"lb","sand":"100 mesh"},{"name":"a2","weight":98.5,"unit":"ton"},{"name":"B1","weight":0,"unit":"lb"},{"name":"B2","weight":null},{"name":"<i>Spare</i>","weight":5000,"unit":"lb"}]}' };
   return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
-export default { fetch(r, e) { if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
+const ORDERS = JSON.stringify({ silos: [], orders: [{ order: 5001, truck: 'T-1', driver: 'Ann <b>Lee</b>', silo: 'Silo A1', weight: 24.5, unit: 'ton', status: 'En route' }, { order: '5002', silo: 'A1', status: 'Loading' }, { silo: 'A1', status: 'Loading' },
+  { order: '5003', sand: '100 MESH', status: 'Dispatched' }, { order: '#5001', truck: 'T-1', silo: 'A1' }, { order: '5004', silo: 'Z9', status: 'Undelivered' }, { order: '5005', silo: 'A1', status: 'Delivered' }, { order: '5006', silo: 'B2', weight: '49,000', unit: 'lb', po: null }] });
+export default { fetch(r, e) { if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
 (ROOT / 'test-wrangler.json').write_text(json.dumps(cfg))
 srv = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', 'test-wrangler.json', '--local', '--port', '8799', '--persist-to', tmp], cwd=ROOT,
                        stdout=open(tmp + '/log', 'w'), stderr=subprocess.STDOUT, start_new_session=True, env={**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'CI': '1'})
@@ -99,10 +101,22 @@ try:
         # silo weights off a screenshot: filled in by name, checked, then saved; a silo it couldn't read is left alone
         g.click('nav [data-id=silos]')
         with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
-        fc.value.set_files(sorted((ROOT / 'test/screens').glob('*.jpg'))[0]); g.wait_for_selector('text=Read 3 of your 4 silos'); vals = [g.input_value(f'#f-v-silo-{i}') for i in (1, 2, 3, 4)]; assert vals == ['212,440', '197,000', '0', ''], vals
+        fc.value.set_files(sorted((ROOT / 'test/screens').glob('*.jpg'))[0]); g.wait_for_selector('text=Read 3 of your 4 silos. Check'); vals = [g.input_value(f'#f-v-silo-{i}') for i in (1, 2, 3, 4)]; assert vals == ['212,440', '197,000', '0', ''], vals
         assert '<i>Spare</i>, 5,000 lb' in g.inner_text('#sc-more') and 'B2, weight not readable' in g.inner_text('#sc-more'); g.wait_for_timeout(200); g.screenshot(path=tmp + '/screen.png')
         g.fill('#f-v-silo-3', '440,000'); g.click('#sheet form>.go'); g.wait_for_selector('text=B1 would be over the 215 tons max'); g.fill('#f-v-silo-3', '0'); was = g.evaluate("JSON.parse(localStorage['swt-saved:sites/moved1/items']).docs['silo-4'].baseLb"); g.click('#sheet form>.go'); g.wait_for_selector('text=3 silos updated'); until(g, "localStorage['swt-outbox']==='{}'")
         now_ = g.evaluate("JSON.parse(localStorage['swt-saved:sites/moved1/items']).docs"); assert [now_[f'silo-{i}']['baseLb'] for i in (1, 2, 3, 4)] == [212440, 197000, 0, was] and now_['silo-3']['cone'] is True; g.click('#toast button'); until(g, "localStorage['swt-outbox']==='{}'"); assert g.evaluate("JSON.parse(localStorage['swt-saved:sites/moved1/items']).docs['silo-1'].baseLb") == 90000
+        # truck orders off a screenshot: filled into the ones ordered without details, added when new, never counted twice
+        load_ = lambda: {d['id']: d['data'] for d in json.loads(req('GET', '/api/docs?c=sites/moved1/items', **H)[1])['docs'] if d['data'] and d['data']['kind'] == 'load'}; H = {**J, 'x-sand': g.evaluate("JSON.parse(localStorage['swt-user']).account"), 'cookie': next(f"{k['name']}={k['value']}" for k in c.cookies() if 'sand' in k['name'])}
+        was = load_(); req('GET', '/api/test-orders'); blank = [k for k, v in was.items() if not v['inAt'] and not v.get('tno') and not v.get('trk')]; print('blank', len(blank))
+        def orders():
+            with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
+            fc.value.set_files(sorted((ROOT / 'test/screens').glob('*.jpg'))[0]); g.wait_for_selector('text=Check everything before you save'); return g.locator('#sc-ord [data-tag]').all_inner_texts()
+        tags = orders(); N_, F_, H_ = 'New truck', 'Fills in one you ordered', 'Already here'; assert tags == [F_, N_, N_, F_, H_, 'Pick a silo', N_], (len(blank), tags); assert '1 load marked delivered' in g.inner_text('#sc-ord') and not g.is_visible('#sc-lv') and 'Ann <b>Lee</b>' in g.inner_text('#sc-ord'); g.wait_for_timeout(200); g.screenshot(path=tmp + '/orders.png')
+        g.click('#sheet form>.go'); g.wait_for_selector('text=Pick a silo for each truck'); g.select_option('[data-to="5"]', 'silo-2'); g.click('#sheet form>.go'); g.wait_for_selector('text=2 trucks filled in'); until(g, "localStorage['swt-outbox']==='{}'")
+        aft = load_(); by = {v.get('ord'): v for v in aft.values() if v.get('ord')}; assert set(by) == {'5001', '5002', '5003', '5004', '5006'} and len(aft) == len(was) + 4, aft; assert by['5001']['lb'] == 49000 and by['5001']['trk'] == 'T-1' and by['5006']['silo'] == 'silo-4' and by['5004']['silo'] == 'silo-2' and not any(v['inAt'] for v in by.values())
+        again = orders(); assert set(again) == {H_}, again; g.click('#sheet form>.go'); g.wait_for_selector('text=already here.'); g.click('[data-a=close]'); assert load_() == aft
+        for k in set(aft) | set(was): assert req('PUT' if k in was else 'DELETE', f'/api/docs?p=sites/moved1/items/{k}', json.dumps(was[k]).encode() if k in was else None, **H)[0] == 200
+        req('GET', '/api/test-orders'); g.evaluate("dispatchEvent(new Event('online'))"); g.wait_for_timeout(600)
         # invites: a link per role, and the server holds everyone to it
         def account(g): return g.evaluate("JSON.parse(localStorage['swt-user']).account")
         def head(c, g): k = next(k for k in c.cookies() if 'sand' in k['name']); return {**J, 'x-sand': account(g), 'cookie': f"{k['name']}={k['value']}"}

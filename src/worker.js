@@ -145,31 +145,34 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
   let n = parseFloat(String(o.net ?? '').replace(/[^0-9.]/g, '')); if (n > 0 && n < 200) n *= 2000; // printed in tons
   return { isTicket: o.is_ticket !== false, ticket: t(o.ticket), po: t(o.po), truck: t(o.truck), driver: t(o.driver), mesh: t(o.mesh), lb: n >= 1000 && n <= 200000 ? Math.round(n) : 0 };
 }
-// A screenshot (or a photo of a screen) from another silo system: only the silo weights are taken off it. The picture isn't kept.
-const ASK_SILOS = `This is a screenshot or photo of a screen from a frac sand silo monitoring app. List every silo on it with the weight of sand it shows, copied exactly, and answer with only a JSON object:
-{"is_silo_screen": true or false, "silos": [{"name": "the silo's name or number", "weight": the weight shown for that silo as a number, "unit": "lb" or "ton", "sand": "sand size if shown, such as 100 mesh or 40/70"}]}
-Use the weight of sand in the silo now, not its capacity, a total, an order, a rate or a percent. If a weight isn't shown or can't be read, use null. Never guess or work one out.`;
-function tidySilos(x) {
+// A screenshot (or a photo of a screen) from another silo or trucking system: silo weights and truck orders are taken off it.
+// The picture isn't kept.
+const ASK_SCREEN = `This is a screenshot or photo of a screen from a frac sand app. It may show silos with the weight of sand in each, a list of truck orders or loads, or both. Copy what is shown, exactly as printed, and answer with only a JSON object:
+{"silos": [{"name": "the silo's name or number", "weight": the weight of sand in it now as a number, "unit": "lb" or "ton"}],
+"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown"}]}
+Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Leave out any order field that isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. Never guess or work anything out.`;
+function tidyScreen(x) {
   let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
-  if (!o || typeof o !== 'object' || (o.is_silo_screen !== false && !Array.isArray(o.silos))) return null;
-  const t = (v, n) => v == null || /^(null|none|n\/a|unknown)$/i.test(String(v).trim()) ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n), out = [];
-  for (const s of (o.is_silo_screen === false ? [] : o.silos).slice(0, 24)) {
-    const name = t(s?.name, 30), raw = String(s?.weight ?? '').replace(/,/g, ''), n = /^\s*-?\d/.test(raw) ? parseFloat(raw) * (/^t/i.test(String(s.unit || '')) ? 2000 : 1) : NaN;
-    if (name) out.push({ name, lb: n >= 0 && n <= 1e6 ? Math.round(n) : null, sand: t(s.sand, 30) });
-  }
-  return { isSilos: o.is_silo_screen !== false, silos: out };
+  if (!o || typeof o !== 'object' || (!Array.isArray(o.silos) && !Array.isArray(o.orders))) return null;
+  const t = (v, n = 40) => v == null || typeof v === 'object' || /^(null|none|n\/a|unknown|-+|—)$/i.test(String(v).trim()) ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const w = (v, unit) => { const raw = String(v ?? '').replace(/,/g, ''); return /^\s*\d/.test(raw) ? Math.round(parseFloat(raw) * (/^t/i.test(String(unit || '')) ? 2000 : 1)) : null; };
+  const silos = (o.silos || []).slice(0, 24).map(s => ({ name: t(s?.name, 30), lb: w(s?.weight, s?.unit) })).filter(s => s.name).map(s => ({ ...s, lb: s.lb !== null && s.lb <= 1e6 ? s.lb : null }));
+  const orders = (o.orders || []).slice(0, 40).map(r => { let lb = w(r?.weight, r?.unit) || 0; if (lb > 0 && lb < 200) lb *= 2000; // tons with the unit missed
+    return { ord: t(r?.order), tno: t(r?.ticket), po: t(r?.po), trk: t(r?.truck), driver: t(r?.driver), silo: t(r?.silo, 30), sand: t(r?.sand, 30), status: t(r?.status, 30), lb: lb >= 1000 && lb <= 200000 ? lb : 0 }; })
+    .filter(r => r.ord || r.tno || r.po || r.trk || r.driver || r.silo);
+  return { silos, orders };
 }
-async function readPicture(req, env, me, silos) {
+async function readPicture(req, env, me, screen) {
   if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the pictures it can read today. Type the numbers in.', 429);
   const b = await jpeg(req); if (!b) return no('That photo can’t be read.');
   let s = ''; for (let i = 0; i < b.length; i += 8190) s += btoa(String.fromCharCode(...b.subarray(i, i + 8190)));
   for (const model of READERS) {
     try {
-      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: silos ? ASK_SILOS : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: silos ? 1500 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
-      const o = (silos ? tidySilos : tidy)(r.response ?? r.choices?.[0]?.message?.content); if (o) return json(o);
+      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: screen ? ASK_SCREEN : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: screen ? 5000 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+      const o = (screen ? tidyScreen : tidy)(r.response ?? r.choices?.[0]?.message?.content); if (o) return json(o);
     } catch (e) { console.error(model, e); }
   }
-  return no(silos ? 'Couldn’t read this one. Type the weights in, or try another screenshot.' : 'Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
+  return no(screen ? 'Couldn’t read this one. Try another screenshot, with fewer trucks on it if the list is long.' : 'Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
 }
 
 // A pad belongs to the account that made it. For everyone invited it's a site named by their share's id (shr_...),
@@ -311,7 +314,7 @@ async function api(req, env) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
-  if (at === 'read' && m === 'POST') return readPicture(req, env, me, url.searchParams.get('of') === 'silos');
+  if (at === 'read' && m === 'POST') return readPicture(req, env, me, url.searchParams.get('of') === 'screen');
   if (at === 'off' && m === 'POST') return daysOff(req, env, me);
   if ((at === 'people' && m === 'GET') || (PEOPLE.includes(at) && m === 'POST')) return people(at, req, env, me, url);
   if (at !== 'docs') return no('Not found.', 404);
