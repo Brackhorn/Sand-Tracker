@@ -69,6 +69,10 @@ with sync_playwright() as p:
     with g.expect_download() as dl: g.click('[data-a=sheetOut]')
     csv=pathlib.Path(dl.value.path()).read_bytes().decode('utf-8-sig'); assert dl.value.suggested_filename=='Test Pad trucks.csv' and len(csv.split('\r\n'))==5 and "'=cmd()" in csv and 'PO-7' in csv,csv
     g.click('#view [data-a=truck][data-id=l3]'); g.click('[data-a=unCancel]'); g.wait_for_timeout(80); assert not LD()['l3'].get('offAt'); g.click('[data-a=filter][data-id=all]'); g.click('nav [data-id=silos]'); g.click('#view .silos [data-id=silo-3]'); g.click('#sheet [data-a=siloEdit]'); g.click('[data-a=drop]'); g.click('[data-a=drop]'); g.wait_for_timeout(80); W=LD(); assert W['l3']['offAt'] and W['l4']['sn']=='B1' and not W['l4'].get('offAt'); g.click('nav [data-id=trucks]'); assert 'B1, 100 mesh' in g.inner_text('#view') and 'Removed silo' not in g.inner_text('#view')
+    # both percents on a Sandmax silo, and what each one is
+    for w in (320,390):
+        d=pad(); d[P+'silo-1']['baseLb']=250000; d[P+'silo-2']['baseLb']=250000; d[P+'silo-4']['mesh']='30/50'; g=go(d,w); t=lambda i:g.inner_text(f'#view .silos [data-id=silo-{i}]').split('\n'); assert t(1)[-4:]==['50%','Sandmax','65%','Of max'] and t(2)[-4]=='45%' and t(4)[-1]=='99%',(t(1),t(2),t(4)); assert 'leaves out the cone' in g.inner_text('.pcs') and '215 tons' in g.inner_text('.pcs') and g.evaluate('document.documentElement.scrollWidth')==w; g.screenshot(path=f'pct-{w}.png'); g.click('#view .silos [data-id=silo-1]'); assert '50% on the Sandmax screen and 65% of the most' in g.inner_text('#sheet')
+    d=site('Solaris',[('Black',1,9)],(),[('1','100 mesh',60000)]); g=go(d); assert 'Sandmax' not in g.inner_text('#view .tanks')
     # the sand schematic: which silo runs 1st and 2nd, how much, and what it leaves; made-up numbers
     def two():
         d=pad(); del d[P+'st']; d[P+'silo-3']['baseLb']=351000
