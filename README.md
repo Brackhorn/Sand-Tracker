@@ -25,7 +25,7 @@ Live at https://sandtracker.bid: the Cloudflare Worker `sand-tracker` with the d
 
 ## Accounts
 
-Anyone can make an account on the site with a username and password, and sees only their own data and the pads they're invited to. There's no email: a recovery code, shown once, is the way back in after a forgotten password.
+Anyone can make an account on the site with a username and password, and sees only their own data and the pads they're invited to. There's no email: a recovery code, shown once, is the way back in after a forgotten password. If that's lost too, an admin (an account id in the `admins` table, added by hand in the database) can make a one-time reset link in the app; the person picks their own new password with it.
 
 - The phone turns the password into a key (PBKDF2, 600,000 rounds) and sends only that; the server keeps a salted hash of it.
 - 10 sign-in tries per 15 minutes from one place, 10 new accounts a day from one place, 200 accounts in all, 5,000 saves a day per account (`src/worker.js`).

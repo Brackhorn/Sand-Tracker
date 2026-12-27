@@ -14,7 +14,7 @@ async function call(method, path, body) {
   catch { throw { code: 'unavailable', message: 'No connection. Try again when you have signal.' }; }
   const o = await r.json().catch(() => ({}));
   if (r.ok) return o;
-  if (r.status === 401 && !['create', 'sign-in', 'reset', 'peek'].includes(path)) ask();
+  if (r.status === 401 && !['create', 'sign-in', 'reset', 'peek', 'reset-peek', 'reset-use'].includes(path)) ask();
   throw { code: r.status === 403 ? 'denied' : 'unavailable', status: r.status, message: o.error || 'Something went wrong. Try again.' };
 }
 // The password stays on the phone. What's sent is a key that takes real work to make from it, so guessing is slow.
@@ -31,33 +31,38 @@ const invited = () => invite ? `<p class="inv"></p>` : '';
 const forms = {
   create: () => ['Create your account', invited() + field('a-name', 'Username', 'text', 'username') + NEW(), 'Create account', [['in', 'I already have an account']]],
   in: () => ['Sign in', invited() + field('a-name', 'Username', 'text', 'username') + field('a-pw', 'Password', 'password', 'current-password'), 'Sign in', [['create', 'Create an account'], ['reset', 'I forgot my password']]],
-  reset: () => ['Reset your password', field('a-name', 'Username', 'text', 'username') + field('a-code', 'Recovery code', 'text', 'off', 'You got it when you made your account') + NEW(), 'Set new password', [['in', 'Back to sign in']]],
+  reset: () => ['Reset your password', field('a-name', 'Username', 'text', 'username') + field('a-code', 'Recovery code', 'text', 'off', 'You got it when you made your account. Lost it? Ask whoever runs this site for a reset link') + NEW(), 'Set new password', [['in', 'Back to sign in']]],
+  fresh: () => ['Pick a new password', '<p id="a-for"></p>' + NEW() + '<p>Your old password stops working and your other devices are signed out.</p>', 'Set new password', [['stop', 'Not now']]],
   account: () => ['Your account', '<p id="a-who"></p>', '', [['password', 'Change password'], ['delete', 'Delete account'], ['', 'Close']]],
   password: () => ['Change password', field('a-pw', 'Current password', 'password', 'current-password') + NEW() + '<p>Your other devices will be signed out.</p>', 'Change password', [['account', 'Back']]],
   delete: () => ['Delete account', '<p>This deletes your account and every site, well and truck in it. Anyone you invited loses those pads too. It can’t be undone.</p>' + field('a-pw', 'Password', 'password', 'current-password'), 'Delete everything', [['account', 'Back']]],
 };
-let panel;
+let panel, renew = null, hold = false; // a reset link that was opened: {token, name}; while its page is up, the sign-in page waits
 function show(name) {
+  if (name === 'stop') { renew = null; note('reset'); name = asking || !me ? 'in' : ''; }
+  if (name !== 'fresh' && name !== 'account') hold = false;
   if (!name) { panel?.remove(); panel = null; return; }
   if (!panel) { panel = document.createElement('div'); panel.id = 'signin'; document.body.append(panel); }
   const [title, body, go, links] = forms[name]();
   panel.innerHTML = `<form novalidate><h1>${title}</h1>${body}<p role="alert"></p>${go ? `<button class="go">${go}</button>` : ''}${links.map(([to, t]) => `<button type="button" data-to="${to}">${t}</button>`).join('')}</form>`;
   const f = panel.firstChild, p = f.querySelector('[role=alert]'), b = f.querySelector('.go'), v = id => f.elements[id]?.value || '';
   if (f.querySelector('.inv')) f.querySelector('.inv').textContent = `${invite.by} invited you to ${invite.pad} as ${ROLE[invite.role]}. ${name === 'create' ? 'Create an account to see it, or sign in if you have one.' : 'Sign in to see it.'}`;
-  if (f.querySelector('#a-who')) f.querySelector('#a-who').textContent = 'Signed in as ' + me.name;
+  if (f.querySelector('#a-who')) f.querySelector('#a-who').textContent = 'Signed in as ' + (me?.name || '');
+  if (f.querySelector('#a-for')) f.querySelector('#a-for').textContent = `This is for the account ${renew.name}.${me && me.name !== renew.name ? ` You’re signed in here as ${me.name}, and this will sign you out of that.` : ''}`;
   if (f.elements['a-name'] && me) f.elements['a-name'].value = me.name;
   for (const x of f.querySelectorAll('[data-to]')) x.onclick = () => show(x.dataset.to);
   f.onsubmit = async e => {
     e.preventDefault(); e.stopPropagation(); if (b.disabled) return;
     p.textContent = '';
-    const who = v('a-name') || me?.name || '', pw = v('a-pw'), fresh = v('a-new');
+    const who = name === 'fresh' ? renew.name : v('a-name') || me?.name || '', pw = v('a-pw'), fresh = v('a-new');
     if (f.elements['a-name'] && !who.trim()) return p.textContent = 'Enter a username.';
     if (f.elements['a-new'] && fresh.length < 10) return p.textContent = 'Use at least 10 characters for the password.';
     b.disabled = true; b.textContent = 'One moment…';
     try {
       const k = pw && await key(who, pw), n = fresh && await key(who, fresh);
-      const r = await call('POST', { create: 'create', in: 'sign-in', reset: 'reset', password: 'password', delete: 'delete' }[name],
-        { name: who, key: name === 'in' ? k : n, old: k, code: v('a-code') });
+      const r = await call('POST', { create: 'create', in: 'sign-in', reset: 'reset', password: 'password', delete: 'delete', fresh: 'reset-use' }[name],
+        { name: who, key: name === 'in' ? k : n, old: k, code: v('a-code'), ...(name === 'fresh' ? { token: renew.token } : {}) });
+      renew = null; note('reset');
       if (name === 'delete') { forget(); location.reload(); return; }
       entered(r);
     } catch (x) { p.textContent = x.message || 'Something went wrong. Try again.'; b.disabled = false; b.textContent = go; }
@@ -76,7 +81,7 @@ function entered(r) {
   panel.querySelector('#a-copy').onclick = e => navigator.clipboard.writeText(r.code).then(() => e.target.textContent = 'Copied', () => e.target.textContent = 'Press and hold the code to copy it');
   panel.firstChild.onsubmit = e => { e.preventDefault(); e.stopPropagation(); go(); };
 }
-function ask() { if (asking) return; asking = true; show(me ? 'in' : 'create'); }
+function ask() { if (asking) return; asking = true; if (!hold) show(me ? 'in' : 'create'); }
 
 // An invite link is sandtracker.bid/#join=<secret>. The part after # never goes to a server by itself, and it's taken out of
 // the address right away. It's kept for this tab only, through making an account.
@@ -97,6 +102,14 @@ function tell(text, go, yes) { // a small full-screen message, with a yes when t
   f.onsubmit = e => { e.preventDefault(); e.stopPropagation(); if (yes) { f.querySelector('.go').disabled = true; yes(); } };
 }
 async function opened() {
+  // a reset link is sandtracker.bid/#reset=<secret>, handled like an invite's
+  const back = /^#reset=([0-9a-f]{32})\s*$/.exec(location.hash)?.[1]; if (back) note('reset', back);
+  if (location.hash.startsWith('#reset=')) history.replaceState(null, '', location.pathname);
+  if (noted('reset')) {
+    hold = true;
+    try { renew = { ...await call('POST', 'reset-peek', { token: noted('reset') }), token: noted('reset') }; return show('fresh'); }
+    catch (x) { if (x.status && x.status !== 429) note('reset'); tell(x.message); panel.querySelector('h1').textContent = 'Password reset'; return; }
+  }
   const fresh = secret(location.hash), token = fresh || noted('token'); if (fresh) note('token', fresh); // kept until it's been looked up, so a reload or no signal doesn't lose it
   if (location.hash.startsWith('#join=')) history.replaceState(null, '', location.pathname);
   if (token) {
@@ -215,10 +228,12 @@ window.sandDb = {
   profile: () => get('swt-profile') || {},
   async saveProfile(f) { const r = await call('PUT', 'profile', f); put('swt-profile', r.profile); },
   me: () => me,
+  admin: () => get('swt-admin') === true,
+  accounts: () => call('GET', 'accounts'),
   joined() { try { const j = JSON.parse(sessionStorage.getItem('joined')); sessionStorage.removeItem('joined'); return j; } catch { return null; } },
   async signOut() { await call('POST', 'sign-out', {}); forget(); location.reload(); },
 };
 opened();
-if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); dispatchEvent(new Event('sand-profile')); } }).catch(() => {});
+if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); put('swt-admin', r.admin === true); dispatchEvent(new Event('sand-profile')); } }).catch(() => {});
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 }

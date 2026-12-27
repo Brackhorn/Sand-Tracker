@@ -11,7 +11,7 @@ const AI = { async run(m, q) { const u = q.messages[0].content[1].image_url.url;
   return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
 const ORDERS = JSON.stringify({ silos: [], orders: [{ order: 5001, truck: 'T-1', driver: 'Ann <b>Lee</b>', silo: 'Silo A1', weight: 24.5, unit: 'ton', status: 'En route' }, { order: '5002', silo: 'A1', status: 'Loading' }, { silo: 'A1', status: 'Loading' },
   { order: '5003', sand: '100 MESH', status: 'Dispatched' }, { order: '#5001', truck: 'T-1', silo: 'A1' }, { order: '5004', silo: 'Z9', status: 'Undelivered' }, { order: '5005', silo: 'A1', status: 'Delivered' }, { order: '5006', silo: 'B2', weight: '49,000', unit: 'lb', po: null }] });
-export default { fetch(r, e) { if (r.url.endsWith('/api/test-sign')) { globalThis.sign = ((globalThis.sign || 0) + 1) % 4; globalThis.seen = []; return new Response('ok'); } if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
+export default { async fetch(r, e) { if (r.url.includes('/api/test-admin')) { await e.DB.prepare('INSERT INTO admins SELECT id FROM accounts WHERE name = ?').bind(new URL(r.url).searchParams.get('n')).run(); return new Response('ok'); } if (r.url.endsWith('/api/test-sign')) { globalThis.sign = ((globalThis.sign || 0) + 1) % 4; globalThis.seen = []; return new Response('ok'); } if (r.url.endsWith('/api/test-orders')) { globalThis.orders = !globalThis.orders; return new Response('ok'); } if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
 (ROOT / 'test-wrangler.json').write_text(json.dumps(cfg))
 srv = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', 'test-wrangler.json', '--local', '--port', '8799', '--persist-to', tmp], cwd=ROOT,
                        stdout=open(tmp + '/log', 'w'), stderr=subprocess.STDOUT, start_new_session=True, env={**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'CI': '1'})
@@ -33,7 +33,7 @@ try:
         def phone(dark=False):
             c = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, color_scheme='dark' if dark else 'light'); g = c.new_page()
             g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if 'Content Security' in m.text else None)
-            c.add_init_script("localStorage.getItem('swt-days')??localStorage.setItem('swt-days','1')"); g.set_default_timeout(8000); g.goto(U); return c, g # days off is put away for now, but still tested
+            c.add_init_script("try{localStorage.getItem('swt-days')??localStorage.setItem('swt-days','1')}catch{}"); g.set_default_timeout(8000); g.goto(U); return c, g # days off is put away for now, but still tested
         def until(g, js, timeout=8000):
             end = time.time() + timeout / 1000
             while not g.evaluate(js):
@@ -222,6 +222,17 @@ try:
         # deleting an account takes its data and sign-in with it, and only its own
         g3.reload(); g3.wait_for_selector('.silos, #view section'); g3.evaluate('sandDb.account()'); g3.click('[data-to=delete]'); g3.fill('#a-pw', 'not it at all'); g3.click('#signin .go'); g3.wait_for_selector('text=isn’t your current')
         g3.fill('#a-pw', PW); g3.click('#signin .go'); g3.wait_for_selector('#signin h1:has-text("Create")'); assert req('GET', '/api/docs?c=sites', **H3)[0] == 401 and req('GET', '/api/docs?c=sites', **H)[0] == 200
+        # locked out with no code: whoever runs the site makes a link, and the person picks their own password
+        me_ = lambda gg: json.loads(gg.evaluate("localStorage['swt-user']"))['account']; ids = {'id': me_(g8)}
+        call_ = lambda at, bd, hh: req('POST', '/api/' + at, json.dumps(bd).encode(), **{**hh, 'content-type': 'application/json'})
+        g.click('nav [data-id=site]'); assert g.locator('[data-a=accounts]').count() == 0 and req('GET', '/api/accounts', **H)[0] == 403 and call_('reset-link', ids, H)[0] == 403 and call_('reset-link', {'id': me_(g)}, H8)[0] == 403 and req('GET', '/api/accounts')[0] == 401
+        req('GET', '/api/test-admin?n=driver.one'); g.reload(); until(g, "localStorage['swt-admin']==='true'"); g.click('nav [data-id=site]'); g.click('[data-a=accounts]'); g.wait_for_selector('#acc .list'); assert 'ben.r' in g.inner_text('#acc'); g.wait_for_timeout(150); g.screenshot(path=tmp + '/accounts.png')
+        rb = g.locator('#acc li:has-text("ben.r") [data-a=resetGo]'); rb.click(); assert 'Tap again' in g.inner_text('#toast'); rb.click(); g.wait_for_selector('#f-link'); rl = g.input_value('#f-link'); g.wait_for_timeout(150); g.screenshot(path=tmp + '/reset-link.png'); assert req('GET', '/api/docs?c=sites', **H8)[0] == 200, 'nothing changes until it is used'
+        g.click('#sheet [data-a=accounts]'); g.wait_for_selector('text=Reset link works until'); g.click('[data-a=resetStop]'); g.wait_for_selector('text=That link is off'); cx9, gx9 = phone(); gx9.goto('about:blank'); gx9.goto(rl); gx9.wait_for_selector('text=doesn’t work anymore'); gx9.wait_for_timeout(700); assert gx9.is_visible('text=doesn’t work anymore'); gx9.click('#signin [type=button]'); gx9.wait_for_selector('#signin h1:has-text("Create")')
+        rb.click(); rb.click(); g.wait_for_selector('#f-link'); rl = g.input_value('#f-link'); g.set_viewport_size({'width': 320, 'height': 700}); assert g.evaluate("(()=>{const e=document.querySelector('#sheet');return e.scrollWidth<=e.clientWidth})()"); g.set_viewport_size({'width': 390, 'height': 844}); g.click('[data-a=close]')
+        c9, g9 = phone(); g9.goto('about:blank'); g9.goto(rl); g9.wait_for_selector('#a-for'); g9.wait_for_timeout(700); assert 'ben.r' in g9.inner_text('#a-for') and '#' not in g9.url; g9.wait_for_timeout(150); g9.screenshot(path=tmp + '/reset-new.png'); g9.fill('#a-new', 'bens new pass'); g9.click('#signin .go'); saved(g9); g9.click('#signin .go'); g9.wait_for_selector('#signin', state='detached')
+        assert req('GET', '/api/docs?c=sites', **H8)[0] == 401 and call_('reset-use', {'token': rl.split('=')[1], 'key': 'a' * 64}, {'x-sand': 'new'})[0] == 404 and call_('reset-link', {'id': me_(g)}, H)[0] == 400
+        cy, gy = phone(); login(gy, 'bens new pass', 'ben.r'); gy.wait_for_selector('#signin', state='detached')
         # forgot the password: the code works once, and signs every device out
         c4, g4 = phone(); g4.wait_for_selector('#signin'); g4.click('[data-to=in]'); g4.click('[data-to=reset]')
         def reset(cd, pw): g4.fill('#a-name', 'driver.one'); g4.fill('#a-code', cd); g4.fill('#a-new', pw); g4.click('#signin .go')

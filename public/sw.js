@@ -1,5 +1,5 @@
 // Opens the app with no signal: the newest copy from the network, or the last one kept if that takes too long.
-const NAME = 'sand-17', SHELL = ['/', '/web.js', '/manifest.webmanifest', '/icon-192.png'];
+const NAME = 'sand-18', SHELL = ['/', '/web.js', '/manifest.webmanifest', '/icon-192.png'];
 addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(SHELL))); });
 addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== NAME) await caches.delete(k); await clients.claim(); })()));
 addEventListener('fetch', e => {

@@ -29,6 +29,8 @@ const setup = db => tables ||= db.batch([
   'CREATE TABLE IF NOT EXISTS profiles (account TEXT PRIMARY KEY, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, owner TEXT NOT NULL, site TEXT NOT NULL, role TEXT NOT NULL, ends INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, most INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS invites_site ON invites (owner, site)',
+  'CREATE TABLE IF NOT EXISTS admins (account TEXT PRIMARY KEY)', // who may reset passwords; only ever added in the database itself
+  'CREATE TABLE IF NOT EXISTS resets (id TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE, ends INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS tries (who TEXT NOT NULL, at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS tries_who ON tries (who, at)',
 ].map(s => db.prepare(s))).catch(e => { tables = null; throw e; });
@@ -101,8 +103,39 @@ async function changeKey(db, row, key) {
   const salt = rand(16), code = newCode();
   await db.batch([
     db.prepare('UPDATE accounts SET salt = ?, hash = ?, code = ? WHERE id = ?').bind(salt, await sha(salt + key), await sha(plain(code)), row.id),
+    db.prepare('DELETE FROM resets WHERE account = ?').bind(row.id),
     db.prepare('DELETE FROM logins WHERE account = ?').bind(row.id)]);
   return letIn(db, row.id, row.name, { code });
+}
+
+// Password resets for people who are locked out and lost their recovery code. An admin makes a link; the person opens it and picks
+// their own new password, so the admin never sees one. Until it's used, nothing about the account changes. A link works once, for a day.
+const isAdmin = async (db, id) => !!await db.prepare('SELECT 1 FROM admins WHERE account = ?').bind(id).first(), SPENT = 'This reset link doesn’t work anymore. Ask for a new one.', TOKEN = /^[0-9a-f]{32}$/;
+async function resetting(at, req, db, me) {
+  if (!await isAdmin(db, me.account)) return no('Only the person who runs this site can do that.', 403);
+  if (at === 'accounts') {
+    const { results } = await db.prepare('SELECT a.id, a.name, a.at, p.body, r.ends, d.account AS admin FROM accounts a LEFT JOIN profiles p ON p.account = a.id LEFT JOIN resets r ON r.account = a.id AND r.ends > ? LEFT JOIN admins d ON d.account = a.id ORDER BY a.name').bind(Date.now()).all();
+    return json({ accounts: results.map(r => { const f = r.body ? JSON.parse(r.body) : {}; return { id: r.id, user: r.name, name: f.name || '', job: f.job || '', at: r.at, admin: !!r.admin, you: r.id === me.account, ends: r.ends || 0 }; }) });
+  }
+  const b = await req.json().catch(() => null) || {}, who = await db.prepare('SELECT id, name FROM accounts WHERE id = ?').bind(String(b.id)).first();
+  if (!who) return no('That account isn’t here anymore.', 404);
+  if (at === 'reset-stop') { await db.prepare('DELETE FROM resets WHERE account = ?').bind(who.id).run(); return json({ ok: true }); }
+  if (who.id === me.account) return no('Use Change password for your own account.');
+  if (await isAdmin(db, who.id)) return no('That account can only be reset with its own recovery code.', 403);
+  if (await tooMany(db, 'link ' + me.account, 40, DAY)) return no('That’s all the resets for today. Try again tomorrow.', 429);
+  const token = rand(16), ends = Date.now() + DAY;
+  await db.prepare('INSERT INTO resets (id, account, ends) VALUES (?, ?, ?) ON CONFLICT (account) DO UPDATE SET id = excluded.id, ends = excluded.ends').bind(await sha(token), who.id, ends).run();
+  return json({ token, ends, user: who.name });
+}
+async function byLink(at, req, db) {
+  if (await tooMany(db, 'peek ' + from(req), 60, QUARTER)) return no(WAIT, 429);
+  const b = await req.json().catch(() => null) || {}; if (!TOKEN.test(b.token)) return no(SPENT, 404);
+  const id = await sha(b.token), find = 'SELECT a.id, a.name FROM resets r JOIN accounts a ON a.id = r.account WHERE r.id = ? AND r.ends > ?', row = await db.prepare(find).bind(id, Date.now()).first();
+  if (!row) return no(SPENT, 404);
+  if (at === 'reset-peek') return json({ name: row.name });
+  if (!KEY.test(b.key)) return no('Something went wrong. Try again.');
+  if (!(await db.prepare('DELETE FROM resets WHERE id = ?').bind(id).run()).meta.changes) return no(SPENT, 404); // two at once: only one gets it
+  return changeKey(db, row, b.key);
 }
 
 // Ticket photos live in a private bucket under the pad owner's id. Someone invited to a pad can only reach that pad's photos.
@@ -287,7 +320,7 @@ async function daysOff(req, env, me) {
   await keep(db, w.owner, `${col}/off-${rand(8)}`, JSON.stringify({ kind: 'off', who, crew, s, e, req: true, by: mine })).run(); await log('mv', `Asked for ${nice(s)} to ${nice(e)}`).run();
   return json({ ok: true });
 }
-const PEOPLE = ['off', 'invite', 'uninvite', 'remove', 'role', 'join', 'leave'];
+const ADMIN = ['accounts', 'reset-link', 'reset-stop'], PEOPLE = ['off', 'invite', 'uninvite', 'remove', 'role', 'join', 'leave'];
 
 const PATH = /^(sites|sites\/[\w-]{1,80}\/items)\/[\w-]{1,80}$/, COL = /^(sites|sites\/[\w-]{1,80}\/items)$/, PAGE = 1000;
 
@@ -298,6 +331,7 @@ async function api(req, env) {
   if (m !== 'GET' && !as) return no('Refused.', 403);
   await setup(db);
   if (m === 'POST' && ['create', 'sign-in', 'reset'].includes(at)) return accounts(at, req, env);
+  if (m === 'POST' && ['reset-peek', 'reset-use'].includes(at)) return byLink(at, req, db);
   if (at === 'peek' && m === 'POST') { // what an invite is for, shown before making an account; needs the link's secret
     if (await tooMany(db, 'peek ' + from(req), 60, QUARTER)) return no(WAIT, 429);
     const b = await req.json().catch(() => null) || {}, i = await invite(db, b.token);
@@ -305,8 +339,8 @@ async function api(req, env) {
   }
   const me = await current(req, env);
   // The page also says whose data it holds, so one person's unsaved edits never land in another's account.
-  if (!me || ((at === 'docs' || at === 'people' || (m !== 'GET' && (at === 'profile' || PEOPLE.includes(at))) || (m !== 'GET' && (at === 'photo' || at === 'read'))) && as !== me.account)) return no('Sign in.', 401);
-  if (at === 'me' && m === 'GET') return json({ account: me.account, name: me.name, profile: await profileOf(db, me.account) }, 200, me.renew);
+  if (!me || ((at === 'docs' || at === 'people' || ADMIN.includes(at) || (m !== 'GET' && (at === 'profile' || PEOPLE.includes(at))) || (m !== 'GET' && (at === 'photo' || at === 'read'))) && as !== me.account)) return no('Sign in.', 401);
+  if (at === 'me' && m === 'GET') return json({ account: me.account, name: me.name, admin: await isAdmin(db, me.account), profile: await profileOf(db, me.account) }, 200, me.renew);
   if (at === 'profile' && m === 'PUT') {
     const f = tidyProfile(await req.json().catch(() => null) || {});
     await db.prepare('INSERT INTO profiles (account, body) VALUES (?, ?) ON CONFLICT (account) DO UPDATE SET body = excluded.body').bind(me.account, JSON.stringify(f)).run();
@@ -322,13 +356,14 @@ async function api(req, env) {
     if (!same(await sha(me.salt + String(b.old)), me.hash)) return no('That isn’t your current password.', 403);
     if (at === 'password') return KEY.test(b.key) ? changeKey(db, { id: me.account, name: me.name }, b.key) : no('Something went wrong. Try again.');
     for (let l; (l = await env.PHOTOS.list({ prefix: me.account + '/', limit: 1000 })).objects.length;) await env.PHOTOS.delete(l.objects.map(o => o.key));
-    await db.batch(['DELETE FROM shares WHERE owner = ?', 'DELETE FROM shares WHERE account = ?', 'DELETE FROM invites WHERE owner = ?', 'DELETE FROM profiles WHERE account = ?', 'DELETE FROM docs WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
+    await db.batch(['DELETE FROM shares WHERE owner = ?', 'DELETE FROM shares WHERE account = ?', 'DELETE FROM invites WHERE owner = ?', 'DELETE FROM profiles WHERE account = ?', 'DELETE FROM docs WHERE account = ?', 'DELETE FROM resets WHERE account = ?', 'DELETE FROM admins WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
   if (at === 'read' && m === 'POST') { const of = url.searchParams.get('of'); return readPicture(req, env, me, of === 'screen' || of === 'sign', of === 'sign'); }
   if (at === 'off' && m === 'POST') return daysOff(req, env, me);
   if ((at === 'people' && m === 'GET') || (PEOPLE.includes(at) && m === 'POST')) return people(at, req, env, me, url);
+  if ((at === 'accounts' && m === 'GET') || (ADMIN.includes(at) && at !== 'accounts' && m === 'POST')) return resetting(at, req, db, me);
   if (at !== 'docs') return no('Not found.', 404);
   if (m === 'GET') { // everything in a collection that changed after `since`; a deleted document comes back as null
     const col = url.searchParams.get('c') || '', since = Number(url.searchParams.get('since')) || 0;
