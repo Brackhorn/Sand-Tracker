@@ -33,7 +33,7 @@ try:
         def phone(dark=False):
             c = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, color_scheme='dark' if dark else 'light'); g = c.new_page()
             g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if 'Content Security' in m.text else None)
-            g.set_default_timeout(8000); g.goto(U); return c, g
+            c.add_init_script("localStorage.getItem('swt-days')??localStorage.setItem('swt-days','1')"); g.set_default_timeout(8000); g.goto(U); return c, g # days off is put away for now, but still tested
         def until(g, js, timeout=8000):
             end = time.time() + timeout / 1000
             while not g.evaluate(js):
@@ -215,6 +215,9 @@ try:
         g.locator('#pk button.can').evaluate_all("(bs)=>bs.find(b=>new Date(b.dataset.id+'T12:00').getDay()===2).click()"); g.screenshot(path=tmp + '/days-add.png'); g.click('#sheet form>.go'); until(g, "localStorage['swt-outbox']==='{}'"); assert any(v.get('who') == 'Ivy Banks' and v['kind'] == 'off' and not v['req'] for v in items().values())
         for v in ('weeks', 'days', 'people', 'log'): g.click(f'[data-a=offView][data-id={v}]'); g.wait_for_timeout(80); g.screenshot(path=tmp + f'/days-{v}.png'); assert g.evaluate('document.documentElement.scrollWidth') == 390, v
         g.click('[data-a=offView][data-id=people]'); g.type('#off-q', 'ava'); assert g.locator('#view .list [data-a=offWho]').count() == 1; g.click('#view .list [data-a=offWho]'); g.wait_for_timeout(100); g.screenshot(path=tmp + '/days-who.png'); g.click('[data-a=close]'); g.fill('#off-q', '')
+        # put away: no tab, no section, nothing in the profile, and nothing lost when it comes back
+        g.evaluate("localStorage['swt-days']='0'"); g.reload(); g.wait_for_selector('nav [data-id=site]'); g.click('nav [data-id=site]'); g.wait_for_timeout(600); assert g.locator('nav [data-id=days]').count() == 0 and g.locator('nav button:visible').count() == 4 and 'days off' not in g.inner_text('body').lower(), g.inner_text('body'); g.screenshot(path=tmp + '/days-away.png'); g.click('[data-a=profile]'); assert 'Days off' not in g.inner_html('#sheet'); g.click('[data-a=close]')
+        g.evaluate("localStorage['swt-days']='1'"); g.reload(); g.wait_for_selector('nav [data-id=days]')
         g.click('nav [data-id=site]'); g.wait_for_selector('text=People on this pad'); assert 'Crew days off' not in g.inner_text('#view')
         # deleting an account takes its data and sign-in with it, and only its own
         g3.reload(); g3.wait_for_selector('.silos, #view section'); g3.evaluate('sandDb.account()'); g3.click('[data-to=delete]'); g3.fill('#a-pw', 'not it at all'); g3.click('#signin .go'); g3.wait_for_selector('text=isn’t your current')
