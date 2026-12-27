@@ -1,0 +1,11 @@
+"""Made-up silo screens for testing the reader (no real app, pad or company): python3 test/screens/make.py"""
+import pathlib
+from playwright.sync_api import sync_playwright
+import glob
+H=pathlib.Path(__file__).parent; css='<style>body{margin:0;font:15px sans-serif;width:390px;height:844px}.c{border-radius:10px;padding:12px;margin:10px}b{font-size:20px}</style>'
+A=css+'<body style="background:#fff;color:#223"><h2 style="margin:14px">Well site inventory</h2><p style="margin:14px">Updated 12:41 AM &nbsp; Total 1,094,512 lb</p>'+''.join(f'<div class="c" style="border:1px solid #bbc">Silo {n} &nbsp; <small>{s}</small><br><b>{w} lb</b> &nbsp; <small>{p}% of 430,000 lb &nbsp; Rate {r} lb/min</small></div>' for n,s,w,p,r in[('A1','100 MESH','371,208',86,0),('A2','40/70','298,455',69,'2,150'),('B1','100 MESH','18,940',4,'4,820'),('B2','40/70','405,909',94,0)])+'<p style="margin:14px">Trucks inbound: 7. Next ETA 12:58 AM, 49,820 lb</p>'
+B=css+'<body style="background:#14181f;color:#e8edf5"><h2 style="margin:14px">Fleet 0, six pack</h2><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:10px">'+''.join(f'<div style="background:#232a35;border-radius:8px;text-align:center;padding:8px"><div style="height:210px;background:linear-gradient(#39424f {100-p}%,{c} {100-p}%);border-radius:6px;display:grid;place-items:center;font-size:22px">{p}%</div><p style="margin:8px 0 2px">{n}</p><b style="font-size:17px">{t} T</b><br><small>{s}</small></div>' for n,p,t,s,c in[('7',82,'176.4','100 mesh','#c79a4b'),('8',35,'75.2','100 mesh','#c79a4b'),('9',61,'131.0','40/70','#7da3c9'),('10',12,'25.8','40/70','#7da3c9'),('11',97,'208.6','100 mesh','#c79a4b'),('12',0,'0.0','40/70','#7da3c9')])+'</div><p style="margin:14px">On site 617.0 T &nbsp; Belt 3 on</p>'
+C=css+'<body style="background:#fff"><h2 style="margin:14px">Weather</h2><p style="margin:14px;font-size:60px">41&deg;</p><p style="margin:14px">Wind 14 mph. Low 33. Sunday 48, Monday 52.</p>'
+with sync_playwright() as p:
+    ex=glob.glob('/opt/pw-browsers/chromium-*/chrome-linux*/chrome'); g=p.chromium.launch(executable_path=ex[0] if ex else None).new_context(viewport={'width':390,'height':844},device_scale_factor=2).new_page()
+    for n,h in(('a',A),('b',B),('c',C)): g.set_content(h); g.screenshot(path=str(H/f'screen-{n}.jpg'),type='jpeg',quality=80)

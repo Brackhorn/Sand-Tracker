@@ -6,6 +6,7 @@ tmp = tempfile.mkdtemp()
 cfg = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / 'wrangler.jsonc').read_text(), flags=re.M)); cfg.pop('ai'); cfg.pop('routes'); cfg['main'] = 'test-worker.js'; cfg['services'] = []
 (ROOT / 'test-worker.js').write_text('''import app from './src/worker.js';
 const AI = { async run(m, q) { const u = q.messages[0].content[1].image_url.url; if (!u.startsWith('data:image/jpeg;base64,')) throw 1; if (globalThis.down) throw new Error('down');
+  if (q.messages[0].content[0].text.includes('silo monitoring')) return { response: '{"is_silo_screen":true,"silos":[{"name":"SILO A1","weight":"212,440","unit":"lb","sand":"100 mesh"},{"name":"a2","weight":98.5,"unit":"ton"},{"name":"B1","weight":0,"unit":"lb"},{"name":"B2","weight":null},{"name":"<i>Spare</i>","weight":5000,"unit":"lb"}]}' };
   return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
 export default { fetch(r, e) { if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
 (ROOT / 'test-wrangler.json').write_text(json.dumps(cfg))
@@ -95,6 +96,13 @@ try:
         assert req('PUT', '/api/docs?p=sites/moved1', b'{"name":"theirs"}', **H3)[0] == 200 and json.loads(req('GET', '/api/docs?c=sites', **H)[1])['docs'][0]['data']['name'] == 'Moved Pad'
         assert req('GET', '/api/photo?id=' + pid, **H3)[0] == 404
         assert req('GET', '/api/docs?c=sites', **{**H3, 'x-sand': H['x-sand']})[0] == 401, 'one account’s page with another’s sign-in'
+        # silo weights off a screenshot: filled in by name, checked, then saved; a silo it couldn't read is left alone
+        g.click('nav [data-id=silos]')
+        with g.expect_file_chooser() as fc: g.click('#view [data-a=screen]')
+        fc.value.set_files(sorted((ROOT / 'test/screens').glob('*.jpg'))[0]); g.wait_for_selector('text=Read 3 of your 4 silos'); vals = [g.input_value(f'#f-v-silo-{i}') for i in (1, 2, 3, 4)]; assert vals == ['212,440', '197,000', '0', ''], vals
+        assert '<i>Spare</i>, 5,000 lb' in g.inner_text('#sc-more') and 'B2, weight not readable' in g.inner_text('#sc-more'); g.wait_for_timeout(200); g.screenshot(path=tmp + '/screen.png')
+        g.fill('#f-v-silo-3', '440,000'); g.click('#sheet form>.go'); g.wait_for_selector('text=B1 would be over the 215 tons max'); g.fill('#f-v-silo-3', '0'); was = g.evaluate("JSON.parse(localStorage['swt-saved:sites/moved1/items']).docs['silo-4'].baseLb"); g.click('#sheet form>.go'); g.wait_for_selector('text=3 silos updated'); until(g, "localStorage['swt-outbox']==='{}'")
+        now_ = g.evaluate("JSON.parse(localStorage['swt-saved:sites/moved1/items']).docs"); assert [now_[f'silo-{i}']['baseLb'] for i in (1, 2, 3, 4)] == [212440, 197000, 0, was] and now_['silo-3']['cone'] is True; g.click('#toast button'); until(g, "localStorage['swt-outbox']==='{}'"); assert g.evaluate("JSON.parse(localStorage['swt-saved:sites/moved1/items']).docs['silo-1'].baseLb") == 90000
         # invites: a link per role, and the server holds everyone to it
         def account(g): return g.evaluate("JSON.parse(localStorage['swt-user']).account")
         def head(c, g): k = next(k for k in c.cookies() if 'sand' in k['name']); return {**J, 'x-sand': account(g), 'cookie': f"{k['name']}={k['value']}"}
@@ -110,7 +118,7 @@ try:
         create(g5, 'op.one'); saved(g5); g5.click('#signin .go'); g5.wait_for_selector('.silos button'); g5.wait_for_selector('text=You’re on Moved Pad now'); H5 = head(c5, g5); sh = g5.evaluate("JSON.parse(localStorage['swt-site'])"); assert sh.startswith('shr_')
         assert g5.inner_text('#tot') == g.evaluate("document.querySelector('#tot').innerText") or 'coming' in g5.inner_text('#tot'); g5.screenshot(path=tmp + '/operator.png')
         for t in ('silos', 'wells', 'trucks', 'site'):
-            g5.click(f'nav [data-id={t}]'); g5.wait_for_timeout(80); left = g5.evaluate("[...document.querySelectorAll('#view [data-a]')].map(b=>b.dataset.a)"); assert not set(left) & {'order', 'cam', 'unload', 'stages', 'start', 'finish', 'log', 'siteEdit', 'siloEdit', 'wellEdit', 'addSilo', 'addWell', 'copySite'}, (t, left); g5.screenshot(path=tmp + f'/operator-{t}.png')
+            g5.click(f'nav [data-id={t}]'); g5.wait_for_timeout(80); left = g5.evaluate("[...document.querySelectorAll('#view [data-a]')].map(b=>b.dataset.a)"); assert not set(left) & {'order', 'cam', 'screen', 'unload', 'stages', 'start', 'finish', 'log', 'siteEdit', 'siloEdit', 'wellEdit', 'addSilo', 'addWell', 'copySite'}, (t, left); g5.screenshot(path=tmp + f'/operator-{t}.png')
         g5.click('nav [data-id=trucks]'); g5.fill('#q', '718264'); g5.click('#view .open'); assert g5.locator('#sheet input:enabled').count() == 0 and g5.locator('#sheet form>.go').count() == 0; g5.click('[data-a=photo]'); until(g5, "document.querySelector('#ph')?.naturalWidth>0"); g5.click('[data-a=close]'); g5.fill('#q', '')
         P = f'docs?p=sites/{sh}'
         for m, p2, b2 in [('PUT', P, {'name': 'x'}), ('DELETE', P, None), ('PUT', P + '/items/silo-1', {'kind': 'silo'}), ('DELETE', P + '/items/silo-1', None), ('DELETE', f'photo?id={pid}&s={sh}', None), ('POST', 'invite', {'site': sh, 'role': 'management'}), ('POST', 'role', {'site': sh, 'id': sh, 'role': 'management'}), ('POST', 'remove', {'site': sh, 'id': sh})]: assert api(m, p2, H5, b2)[0] == 403, (m, p2)

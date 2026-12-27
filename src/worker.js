@@ -145,17 +145,31 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
   let n = parseFloat(String(o.net ?? '').replace(/[^0-9.]/g, '')); if (n > 0 && n < 200) n *= 2000; // printed in tons
   return { isTicket: o.is_ticket !== false, ticket: t(o.ticket), po: t(o.po), truck: t(o.truck), driver: t(o.driver), mesh: t(o.mesh), lb: n >= 1000 && n <= 200000 ? Math.round(n) : 0 };
 }
-async function readTicket(req, env, me) {
-  if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the tickets it can read today. Type the numbers in; the photo still saves.', 429);
+// A screenshot (or a photo of a screen) from another silo system: only the silo weights are taken off it. The picture isn't kept.
+const ASK_SILOS = `This is a screenshot or photo of a screen from a frac sand silo monitoring app. List every silo on it with the weight of sand it shows, copied exactly, and answer with only a JSON object:
+{"is_silo_screen": true or false, "silos": [{"name": "the silo's name or number", "weight": the weight shown for that silo as a number, "unit": "lb" or "ton", "sand": "sand size if shown, such as 100 mesh or 40/70"}]}
+Use the weight of sand in the silo now, not its capacity, a total, an order, a rate or a percent. If a weight isn't shown or can't be read, use null. Never guess or work one out.`;
+function tidySilos(x) {
+  let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
+  if (!o || typeof o !== 'object' || (o.is_silo_screen !== false && !Array.isArray(o.silos))) return null;
+  const t = (v, n) => v == null || /^(null|none|n\/a|unknown)$/i.test(String(v).trim()) ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n), out = [];
+  for (const s of (o.is_silo_screen === false ? [] : o.silos).slice(0, 24)) {
+    const name = t(s?.name, 30), raw = String(s?.weight ?? '').replace(/,/g, ''), n = /^\s*-?\d/.test(raw) ? parseFloat(raw) * (/^t/i.test(String(s.unit || '')) ? 2000 : 1) : NaN;
+    if (name) out.push({ name, lb: n >= 0 && n <= 1e6 ? Math.round(n) : null, sand: t(s.sand, 30) });
+  }
+  return { isSilos: o.is_silo_screen !== false, silos: out };
+}
+async function readPicture(req, env, me, silos) {
+  if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the pictures it can read today. Type the numbers in.', 429);
   const b = await jpeg(req); if (!b) return no('That photo can’t be read.');
   let s = ''; for (let i = 0; i < b.length; i += 8190) s += btoa(String.fromCharCode(...b.subarray(i, i + 8190)));
   for (const model of READERS) {
     try {
-      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
-      const o = tidy(r.response ?? r.choices?.[0]?.message?.content); if (o) return json(o);
+      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: silos ? ASK_SILOS : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: silos ? 1500 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+      const o = (silos ? tidySilos : tidy)(r.response ?? r.choices?.[0]?.message?.content); if (o) return json(o);
     } catch (e) { console.error(model, e); }
   }
-  return no('Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
+  return no(silos ? 'Couldn’t read this one. Type the weights in, or try another screenshot.' : 'Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
 }
 
 // A pad belongs to the account that made it. For everyone invited it's a site named by their share's id (shr_...),
@@ -297,7 +311,7 @@ async function api(req, env) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
-  if (at === 'read' && m === 'POST') return readTicket(req, env, me);
+  if (at === 'read' && m === 'POST') return readPicture(req, env, me, url.searchParams.get('of') === 'silos');
   if (at === 'off' && m === 'POST') return daysOff(req, env, me);
   if ((at === 'people' && m === 'GET') || (PEOPLE.includes(at) && m === 'POST')) return people(at, req, env, me, url);
   if (at !== 'docs') return no('Not found.', 404);

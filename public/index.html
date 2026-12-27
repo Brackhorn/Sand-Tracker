@@ -73,6 +73,8 @@ input,select{width:100%;min-height:48px;border:1px solid #4b6f72;border-radius:1
 .step{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:8px}.step input{text-align:center;font-size:22px;font-weight:600}.step button{font-size:24px;padding:0}
 details summary{min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--dim);font-size:15px;text-decoration:underline;list-style:none}summary::-webkit-details-marker{display:none}
 .shot{position:relative;height:clamp(200px,calc(100dvh - 604px),286px);border-radius:26px;background:#0a1c1e;overflow:hidden}.shot img{width:100%;height:100%;object-fit:contain;padding:14px}.shot svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.scr{width:100%;min-height:52px;border-radius:18px}.shot.small{height:190px}.lv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:10px 14px;align-items:center}.lv label{gap:0}.lv b{font-size:17px}
+#sc-say{display:flex;gap:10px;align-items:center}#sc-say.ok{font-weight:600;color:var(--sand)}
 #tk-say{display:flex;gap:10px;align-items:center}#tk-say.ok::before{content:"";flex:none;width:9px;height:16px;margin:0 6px 5px 5px;border:solid var(--sand);border-width:0 3px 3px 0;transform:rotate(42deg)}
 .got{border-radius:24px;background:var(--soft);padding:16px 18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}.got label{font-size:14px;font-weight:400;color:var(--dim);gap:2px}.got label:first-child{grid-column:span 2}
 .got input{border:0;border-bottom:2px solid #4b6f72;border-radius:0;background:none;color:var(--ink);padding:0 0 4px;min-height:40px;font-size:17px;font-weight:600}.got label:first-child input{font:600 34px/1.2 var(--big)}
@@ -83,6 +85,7 @@ details summary{min-height:44px;display:flex;align-items:center;justify-content:
 @media(max-width:350px){.ring{flex-direction:column}.ring>div{width:100%}}
 </style>
 <header><div class="wrap"><div class="row sp"><div><h1 id="title">Sand Tracker</h1><p id="sub">Loading your site…</p></div><span id="right"></span><button id="rep" data-a="report" aria-label="Copy shift report" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></svg></button></div><div id="tot" hidden></div></div></header>
+<input id="scr" type="file" accept="image/*" hidden aria-label="Screenshot of silo weights">
 <input id="cam" type="file" accept="image/*" hidden aria-label="Ticket photo">
 <div id="note" role="status" hidden><div class="wrap"></div></div>
 <main class="wrap">
@@ -130,7 +133,7 @@ function note(){const m=saveErr||(slow?'Can’t reach your saved data yet. What 
 
 /* what this person may do here. The server decides; this only hides what it would refuse. */
 const ROLES={operator:'Operator',solaris:'Solaris tech',sandmax:'Sandmax tech',coordinator:'Coordinator',management:'Management'},role=()=>site?.shared?.role||'management',can=()=>['coordinator','management'].includes(role()),runs=()=>role()==='management';
-const EDITS=new Set('order cam unload siloEdit addSilo addWell wellEdit stages start finish log fill siteEdit drop dropDraw dropPic color less plus ticket'.split(' '));
+const EDITS=new Set('screen levels order cam unload siloEdit addSilo addWell wellEdit stages start finish log fill siteEdit drop dropDraw dropPic color less plus ticket'.split(' '));
 function lock(el){if(!site||can())return;el.querySelectorAll('[data-a]').forEach(b=>EDITS.has(b.dataset.a)&&b.remove());el.querySelectorAll('.acts').forEach(a=>!a.children.length&&a.remove());
  if(el.id==='sheet'&&['truck','stage'].includes(sheet?.name)){el.querySelectorAll('input,select').forEach(i=>i.disabled=true);el.querySelector('form>.go')?.remove()}}
 
@@ -181,7 +184,7 @@ function vSilos(){const ss=silos();
  return`<div class="tanks"><div class="silos ${ss.length>4||ss.length===3?'three':''}">${ss.map((s,i)=>{const l=held(s),n=way(s.id).length,f=Math.min(1,level(s)/(cap()-cone()));
   return`<button data-a="silo" data-id="${esc(s.id)}" aria-label="${esc(s.name)}, ${esc(mesh(s.mesh))}, ${Math.round(l/cap()*100)} percent full, ${ofMax(s)}, ${n} coming">${tank(s,i,f,wayLb(s.id)/(cap()-cone()))}<b>${esc(s.name)}</b><span>${esc(mesh(s.mesh))}</span><em>${l<cap()?Math.min(99,Math.round(l/cap()*100)):Math.round(l/cap()*100)}%</em></button>`}).join('')}</div></div>
  ${ss.map(s=>[s,way(s.id)]).filter(x=>x[1].length).map(([s,w])=>`<button class="come" data-a="silo" data-id="${esc(s.id)}">${lorry}<span><b>${w.length} ${w.length===1?'truck':'trucks'} coming to ${esc(s.name)}</b><small>${w.length===1?'Ordered':'First one ordered'} ${dur(Date.now()-w[0].at)} ago</small></span>${chev}</button>`).join('')}
- <div class="acts main"><button class="go" data-a="order">Order trucks</button>${scan()?'<button class="lt" data-a="cam">Scan a ticket</button>':''}</div>
+ <div class="acts main"><button class="go" data-a="order">Order trucks</button>${scan()?'<button class="lt" data-a="cam">Scan a ticket</button>':''}</div>${window.sandDb?.readSilos?'<button class="scr" data-a="screen">Read silo weights from a screenshot</button>':''}
  <section><h2>Sand on site</h2><ul class="list">${Object.entries(by).map(([m,b])=>{const a=per[m],avg=a&&a.reduce((x,y)=>x+y,0)/a.length;return`<li><div class="x" style="flex:1"><b>${esc(mesh(m==='undefined'?'':m))}</b><div class="sm dim">${lb(b.way)} more coming</div>${b.cone?`<div class="sm dim">Counts about ${lb(b.cone)} in the cones</div>`:''}</div><div style="text-align:end"><b>${lb(b.on)}</b><div class="sm dim">${avg?'about '+one(b.on/avg)+' stages':one(b.on/2000)+' tons'}</div></div></li>`}).join('')}</ul></section>`}
 function rowT(l){const s=all[l.silo];return`<li><button class="open" data-a="truck" data-id="${esc(l.id)}"><b>${esc(s?.name||'Removed silo')}, ${esc(mesh(l.mesh))}</b><span>${[l.tno&&'Ticket '+esc(l.tno),l.po&&'PO '+esc(l.po),l.trk&&'Truck '+esc(l.trk),l.driver&&esc(l.driver),l.lb&&lb(l.lb),l.pic&&'photo saved'].filter(Boolean).join(', ')||(can()?'Tap to add the ticket':'No ticket yet')}</span><span>${l.inAt?'Unloaded '+time(l.inAt):'Ordered '+time(l.at)+', '+dur(Date.now()-l.at)+' ago'}</span></button>${l.inAt?'':`<button data-a="unload" data-id="${esc(l.id)}">Unloaded</button>`}</li>`}
 function bars(pl,pu){const ms=[...new Set([...Object.keys(pl),...Object.keys(pu)])];return ms.map((m,i)=>{const a=pu[m]||0,b=pl[m]||0;return`<div><div class="row sp"><span>${esc(mesh(m))}</span><b>${b?Math.round(a/b*100)+'%':''}</b></div><div class="bar ${i%2?'b2':''} ${b&&a>b*1.02?'over':''}"><i style="width:${b?Math.min(100,a/b*100):a?100:0}%"></i></div><span class="sm dim">${lb(a)}${b?' of '+lb(b):', no plan'}</span></div>`}).join('')||'<p class="dim sm">No sand plan set. Tap the well’s name to add one.</p>'}
@@ -294,6 +297,7 @@ const planRows=p=>[0,1,2].map(i=>`<div class="two">${Sel('m'+i,'Mesh',p[i]?.mesh
 const readPlan=f=>[0,1,2].map(i=>({mesh:f['m'+i],lb:num(f['p'+i])})).filter(x=>x.lb);
 const sandRows=()=>silos().map(s=>F('s-'+s.id,`${esc(s.name)}, ${esc(mesh(s.mesh))}`,'',heldText(s),N+' placeholder="0"')).join('');
 const sheets={
+ levels(){return wrap('Weights from a screenshot',`<div class="shot small"><img id="sc-pic" alt="Your screenshot"></div><div id="sc-say" role="status">Reading the screenshot…</div><div class="lv">${silos().map(s=>`<label for="f-v-${esc(s.id)}"><b>${esc(s.name)}</b><small>${lb(level(s))} now</small></label><input id="f-v-${esc(s.id)}" name="v:${esc(s.id)}" ${N} autocomplete="off" placeholder="No change" aria-label="${esc(s.name)}, new weight in pounds">`).join('')}</div><p id="sc-more" class="sm dim"></p><p class="sm dim">${cone()?'Pounds on the scale. The cone is added for you. ':''}An empty box leaves that silo alone. The screenshot isn’t saved.</p>`,'Save weights')},
  offAsk(){const ps=bRuns()?bKind('person').sort((a,b)=>a.name.localeCompare(b.name)):null;return wrap(ps?'Add days off':'Ask for days off',`${ps?`${Sel('who','Who',off.who,[...ps.map(p=>[p.name,p.name]),['','Someone new']])}<div id="fresh" ${ps.length&&ps.some(p=>p.name===off.who)||ps.length&&!off.who?'hidden':''}>${F('new','Their full name')}${Sel('crew','Crew','Coordinators',[['Coordinators','Coordinators'],['Operators','Operators']])}</div>`:'<p>Management confirms it. Until then it shows as a request.</p>'}<div id="pk"></div><p class="sm dim">Breaks run Wednesday to Tuesday, with at least 4 work weeks between them.</p>`,ps?'Add days off':'Send request')},
  offWho(){const n=off.who,p=bKind('person').find(p=>p.name===n),t=iso(today()),l=bKind('off').filter(o=>o.who===n&&o.e>=t).sort((a,b)=>a.s<b.s?-1:1);return wrap(esc(n),`<p>${esc(p?.crew||'')}</p>${p?.note?`<p class="dim">${esc(p.note)}</p>`:''}<ul class="list">${l.map(o=>`<li><div style="flex:1"><b>${span(o.s,o.e)}</b><small class="dim" style="display:block">${WD[dy(o.s).getDay()]} to ${WD[dy(o.e).getDay()]}, ${long(o)} days</small></div>${mark(o)}${bRuns()?`<button type="button" data-a="offDrop" data-id="${esc(o.id)}">Remove</button>`:''}</li>`).join('')||'<li class="dim">Nothing coming up.</li>'}</ul>`,'')},
  people(){return wrap('People on '+esc(place().name),`${runsIt()?`<h3>Invite someone as</h3><div class="roles">${(onBoard?[['operator','Operator','Sees who’s off and asks for their own days.'],['coordinator','Coordinator','Sees who’s off and asks for their own days.'],['management','Management','Confirms requests, adds and removes days, invites people.']]:[['operator','Operator','Sees stages, sand, trucks and tickets. Can’t change anything.'],['solaris','Solaris tech','Sees the same as an operator. Can’t change anything.'],['sandmax','Sandmax tech','Sees the same as an operator. Can’t change anything.'],['coordinator','Coordinator','Runs the pad: sand, trucks, tickets and stages.'],['management','Management','Everything, plus inviting and removing people.']]).map(([k,t,d])=>`<button type="button" data-a="inviteAs" data-id="${k}"><b>${t}</b><small>${d}</small></button>`).join('')}</div><h3>Who’s on it</h3>`:''}<div id="ppl" class="dim">Loading…</div>`,'',place().shared?'<button type="button" class="txt" data-a="leave">Leave</button>':'')},
@@ -327,6 +331,16 @@ const target=()=>tk?.load&&all[tk.load]?{id:tk.load,...all[tk.load]}:way($('#f-s
 function tkNote(){const e=$('#tk-note');if(!e||!tk)return;const s=all[$('#f-silo').value],l=target(),bad=tk.mesh&&s?.mesh&&sandOf(tk.mesh)!==sandOf(s.mesh);
  $('#tk-into').textContent='Going into '+s.name;const m=tk.mesh&&!bad?`Matches ${s.mesh||tk.mesh}. `:'';
  e.className='sm '+(bad?'warn':'');e.textContent=bad?`The ticket says ${tk.mesh}, but ${s.name} is ${s.mesh}. Check before you save.`:m+(tk.load?'':l?`Fills in the truck ordered ${time(l.at)}.`:'No truck was on the way, so this adds one.')}
+/* silo weights off a screenshot: matched by name, shown for checking, saved only when they say so */
+let sc=null,lvSure='';const plainName=n=>String(n).toLowerCase().replace(/silo|bin|tank|#|\bno\b\.?/g,'').replace(/[^a-z0-9]/g,'').replace(/^0+(?=\d)/,'');
+async function readScreen(file){let blob;try{blob=await window.sandDb.shrink(file)}catch(e){say(e.message);return}
+ const mine=sc={hand:{}};lvSure='';open('levels');$('#sc-pic').src=URL.createObjectURL(blob);let r,msg='',ok=false;
+ try{r=await window.sandDb.readSilos(blob)}catch(e){msg=e.status?e.message:'No signal to read it. Try again when you have signal, or type the weights in.'}
+ if(sc!==mine||sheet?.name!=='levels')return;
+ if(r){const left=[],hit={};let n=0;for(const x of r.silos){const m=silos().filter(s=>plainName(s.name)===plainName(x.name)&&plainName(x.name));if(m.length===1&&x.lb!==null&&!(m[0].id in hit)){hit[m[0].id]=1;const e=document.getElementById('f-v-'+m[0].id);if(!mine.hand[e.name])e.value=x.lb?comma(x.lb):'0';n++}else left.push(x)}
+  ok=n>0;msg=!r.isSilos||!r.silos.length?'I don’t see silo weights on this one. Try a screenshot of the page that lists them, or type them in.':n?`Read ${n} of your ${silos().length} silos. Check these before you save.`:'It has weights, but the names don’t match your silos. Type them in from the list below.';
+  if(left.length)$('#sc-more').textContent='Also on the screenshot: '+left.map(x=>x.name+(x.lb===null?', weight not readable':', '+lb(x.lb))).join('; ')+'.'}
+ $('#sc-say').textContent=msg;$('#sc-say').className=ok?'ok':''}
 async function snap(file,id){let blob;try{blob=await window.sandDb.shrink(file)}catch(e){say(e.message);return}
  const mine=tk={id:uid(),blob,load:id,mesh:'',hand:{}};open('ticket',id);$('#tk-pic').src=URL.createObjectURL(blob);tkNote();
  let r,msg='',ok=false;try{r=await window.sandDb.readTicket(blob)}catch(e){msg=e.status?e.message:'No signal to read it. Type the numbers in; the photo is kept and saves later.'}
@@ -343,6 +357,8 @@ function roomNote(){const e=$('#room');if(!e)return;const s=all[$('#f-silo').val
 const clean=({id,...o})=>o;
 const later=(go,ok)=>{go.then(()=>{say(ok);render()},e=>say(e.message))};
 const save={
+ levels(f){const ch={},big_=[];let n=0;for(const s of silos()){const x=(f['v:'+s.id]||'').trim();if(!x)continue;const v=num(x);if(!/\d/.test(x)||v>1e6)return s.name+': check that weight.';if(v+(v?cone():0)>cap()*1.02)big_.push(s.name);const full=!v&&inCone(s)>0;ch[s.id]={...s,baseLb:v,baseAt:Date.now(),cone:full};n++}
+  if(!n)return'There are no weights to save yet.';const k=JSON.stringify(f);if(big_.length&&lvSure!==k){lvSure=k;return`${big_.join(' and ')} would be over the ${maxText()} max. Check it, or tap again to save.`}lvSure='';act(n===1?'1 silo updated':n+' silos updated',ch)},
  offAsk(f){const{s,e}=off;if(!s||!e)return'Pick the Wednesday it starts and the Tuesday it ends.';
   if(!bRuns()){window.sandDb.change('off',{site:bid,do:'ask',s,e}).then(()=>{close();window.sandDb.collection(`sites/${bid}/items`).poll();say('Request sent')},x=>say(x.message));return'Sending…'}
   const who=(f.who||f.new||'').trim().replace(/\s+/g,' ');if(!who)return'Enter their name.';const p=bKind('person').find(p=>p.name===who),no=offRule(who,s,e),k=who+s+e;if(no&&(no[0]||offTwice!==k)){offTwice=k;return no[1]}
@@ -415,6 +431,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  else if(a==='report'){const t=report();open('report');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied. Paste it into Teams or a text.'),()=>say('Couldn’t copy. Press and hold the text to copy it.'))}
  else if(a==='copySite'){const t=copyText();open('copySite');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied.'),()=>{$('#f-out').select();say('Couldn’t copy. Press and hold the text, then Select All and Copy.')})}
 
+ else if(a==='screen'){$('#scr').value='';$('#scr').click()}
  else if(a==='cam'){camFor=id||'';$('#cam').value='';$('#cam').click()}
  else if(a==='zoom')$('#ph').classList.toggle('in');
  else if(a==='dropPic'){if(picSure!==id){picSure=id;say('Tap Delete photo again to delete it for good.');return}picSure='';const l=all[id],p=l.pic;put({[ipath(id)]:{...clean(l),pic:''}});close();window.sandDb.deletePhoto(p,sid).then(()=>say('Photo deleted'),()=>say('Taken off the truck, but it couldn’t be deleted online. Try again with signal.'))}
@@ -427,7 +444,8 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEnt
 $('#view').addEventListener('change',e=>{if(e.target.id==='off-b'){LS.set('swt-board',e.target.value);bid=null;pickBoard();render()}});
 $('#view').addEventListener('input',e=>{if(e.target.id==='off-q'){off.q=e.target.value;const p=e.target.selectionStart;render();const i=$('#off-q');i.focus();i.setSelectionRange(p,p)}});
 $('#sheet').addEventListener('change',e=>{if(e.target.id==='f-who'){off.who=e.target.value;$('#fresh').hidden=!!e.target.value}const id=e.target.dataset?.role;if(id)loadPeople('role',{id,role:e.target.value}).then(()=>say('Role changed'))});
-$('#sheet').addEventListener('input',e=>{roomNote();if(tk){tk.hand[e.target.name]=1;tkNote()}});$('#cam').onchange=e=>{const f=e.target.files[0];if(f)snap(f,camFor)};$('#sheet').addEventListener('close',()=>{sheet=null;document.body.append($('#toast'))});
+$('#scr').onchange=e=>{const f=e.target.files[0];if(f)readScreen(f)};
+$('#sheet').addEventListener('input',e=>{roomNote();if(sc)sc.hand[e.target.name]=1;if(tk){tk.hand[e.target.name]=1;tkNote()}});$('#cam').onchange=e=>{const f=e.target.files[0];if(f)snap(f,camFor)};$('#sheet').addEventListener('close',()=>{sheet=null;document.body.append($('#toast'))});
 $('#sheet').addEventListener('click',e=>{if(e.target===$('#sheet'))close()});
 $('#toast button').onclick=()=>{$('#toast').hidden=true;undo?.()};
 $('#q').oninput=e=>{q=e.target.value;shown=60;render()};

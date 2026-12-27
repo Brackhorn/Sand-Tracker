@@ -6,6 +6,7 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - **Wells:** current stage, stages left, pounds pumped against plan by mesh, start and end times. Works when the stage number or the total isn't known; either can be filled in later.
 - **Trucks:** a searchable log of every truck.
 - **Tickets:** take a picture of the sand ticket and it fills in the weight, ticket, PO, truck number and driver for you to check. The photo is saved with the truck and can be found by any of those, the silo or the date.
+- **Weights from a screenshot:** reads silo weights off a screenshot of another silo system, matches them to your silos by name, and saves them once you've checked them. The screenshot isn't kept.
 - **Totals:** total trucks and total stages done, on every page.
 - **Shift report:** one tap copies silo levels, well stages and the last 12 hours as text.
 
