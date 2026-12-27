@@ -16,7 +16,7 @@ def site(kind,wells,stages=(),silos=None):
     for i in range(8): D[P+f'l{i}']={'kind':'load','silo':'silo-3','mesh':'100 mesh','at':now-51*60000,'inAt':0,'po':'','lb':0,'driver':''}
     D.update({P+k:v for k,v in dict(stages).items()}); return D
 M='''const D=%s,L=[];const snap=p=>({docs:Object.keys(D).filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/')).map(k=>({id:k.split('/').pop(),data:()=>D[k]})),metadata:{fromCache:false}});const fire=()=>L.forEach(l=>l[1](snap(l[0])));
-window.sandDb={readTicket:async()=>({isTicket:true,ticket:'00718264',po:'44719-B',truck:'T-318',driver:'Miguel Ortega',mesh:'100 mesh',lb:48440}),shrink:async f=>f,savePhoto:async()=>{},photoUrl:async()=>'',waiting:async()=>0,signOut(){},account(){},doc:p=>({set:async b=>{D[p]=b;fire()},delete:async()=>{delete D[p];fire()}}),collection:p=>({onSnapshot:f=>{const l=[p,f];L.push(l);window.D=D;setTimeout(()=>f(snap(p)),30);return()=>L.splice(L.indexOf(l),1)}})}'''
+window.sandDb={readTicket:async()=>({isTicket:true,ticket:'00718264',po:'44719-B',truck:'T-318',driver:'Miguel Ortega',mesh:'100 mesh',lb:48440}),shrink:async f=>f,savePhoto:async()=>{},photoUrl:async()=>'',waiting:async()=>0,signOut(){},account(){},me:()=>({name:'t'}),profile:()=>({}),doc:p=>({set:async b=>{D[p]=b;fire()},delete:async()=>{delete D[p];fire()}}),collection:p=>({onSnapshot:f=>{const l=[p,f];L.push(l);window.D=D;setTimeout(()=>f(snap(p)),30);return()=>L.splice(L.indexOf(l),1)}})}'''
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=glob.glob('/opt/pw-browsers/chromium-*/chrome-linux*/chrome')[0])
     def go(D,w=390,h=844):
@@ -33,6 +33,10 @@ with sync_playwright() as p:
         for i in range(7): d[P+f'l{i}']={'kind':'load','silo':'silo-3','mesh':'100 mesh','at':st_,'inAt':base-(600000-i) if i<3 else 0,'lb':[48800,54900,49540][i] if i<3 else 0,'po':'','driver':''}
         d[P+'st']={'kind':'stage','well':'well-3','n':74,'start':st_,'end':0,'plan':[{'mesh':'100 mesh','lb':500000}]}
         return d
+    # a silo taken off by mistake: it takes two taps, and one added back goes to its own place
+    g=go(pad()); N=lambda:g.locator('#view .silos b').all_inner_texts(); g.click('#view .silos [data-id=silo-1]'); g.click('#sheet [data-a=siloEdit]'); g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert 'Tap again to remove A1' in g.inner_text('#toast') and len(N())==4; g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert N()==['A2','B1','B2']
+    g.click('nav [data-id=site]'); g.click('[data-a=addSilo]'); assert g.input_value('#f-name')=='A1'; g.select_option('#f-mesh','100 mesh'); g.fill('#f-lv','417000'); g.click('#sheet form>.go'); g.click('nav [data-id=silos]'); assert N()==['A1','A2','B1','B2'],N()
+    g.click('#view .silos [data-id=silo-3]'); g.click('#sheet [data-a=siloEdit]'); g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert '4 trucks coming to it' in g.inner_text('#toast'); g.click('#sheet [data-a=close]')
     for w in (320,390):
         g=go(pad(),w); T=lambda s='#view':g.inner_text(s); V=lambda:g.input_value('#f-post')
         g.click('nav [data-id=wells]'); print(T('#right')); g.screenshot(path=f'pw-{w}.png'); v=T(); assert '74\nof 184' in v and '110 stages left on the pad' in v, v; print(v.replace(chr(10),' | ')[:900])

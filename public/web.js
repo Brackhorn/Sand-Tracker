@@ -169,7 +169,30 @@ async function shrink(file) {
   return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no({ message: 'That picture didn’t open. Try taking it again.' }), 'image/jpeg', .82));
 }
 
+// The lit red sign on a silo is a small part of a photo taken from the ground. This finds it by its glow and cuts out the panel
+// around it, big enough to read. Nothing red and sign-shaped means no crop, and the whole picture is read.
+async function findSign(file) {
+  if (/png/i.test(file.type)) return null; // a screenshot
+  const url = URL.createObjectURL(file), img = new Image();
+  try { img.src = url; await img.decode(); } catch { return null; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
+  const W = img.naturalWidth, H = img.naturalHeight, k = 400 / Math.max(W, H), c = document.createElement('canvas'), w = c.width = Math.round(W * k), h = c.height = Math.round(H * k), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, lit = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; lit[i] = r > 170 && r > g * 1.7 && r > b * 1.7 ? 1 : 0; }
+  let best = null; const stack = []; // the biggest patch of glow, joining what's within 2 dots
+  for (let s = 0; s < w * h; s++) if (lit[s] === 1) {
+    let n = 0, a = w, e = 0, t = h, m = 0; stack.push(s); lit[s] = 2;
+    while (stack.length) { const p = stack.pop(), px = p % w, py = (p - px) / w; n++; a = Math.min(a, px); e = Math.max(e, px); t = Math.min(t, py); m = Math.max(m, py);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const qx = px + dx, qy = py + dy; if (qx >= 0 && qy >= 0 && qx < w && qy < h && lit[qy * w + qx] === 1) { lit[qy * w + qx] = 2; stack.push(qy * w + qx); } } }
+    if (!best || n > best.n) best = { n, x: a, y: t, w: e - a + 1, h: m - t + 1 };
+  }
+  if (!best || best.w < 12 || best.w > w * .8 || best.w < best.h * 1.3 || best.w > best.h * 9 || best.n < best.w * best.h * .3) return null;
+  const L = Math.max(0, best.x - best.w * 1.15) / k, T = Math.max(0, best.y - best.h * 2.4) / k, R = Math.min(w, best.x + best.w * 2.15) / k, B = Math.min(h, best.y + best.h * 2.2) / k, z = Math.min(3, 1400 / (R - L)), o = document.createElement('canvas');
+  o.width = Math.round((R - L) * z); o.height = Math.round((B - T) * z); const y = o.getContext('2d'); y.imageSmoothingQuality = 'high'; y.drawImage(img, L, T, R - L, B - T, 0, 0, o.width, o.height);
+  return new Promise(ok => o.toBlob(ok, 'image/jpeg', .88));
+}
+
 window.sandDb = {
+  findSign,
   shrink,
   readTicket: blob => call('POST', 'read', blob),
   readScreen: blob => call('POST', 'read?of=screen', blob),

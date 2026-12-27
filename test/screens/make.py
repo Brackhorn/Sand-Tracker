@@ -11,3 +11,18 @@ E=css+'<body style="background:#14181f;color:#e8edf5"><h2 style="margin:14px">Or
 with sync_playwright() as p:
     ex=glob.glob('/opt/pw-browsers/chromium-*/chrome-linux*/chrome'); g=p.chromium.launch(executable_path=ex[0] if ex else None).new_context(viewport={'width':390,'height':844},device_scale_factor=2).new_page()
     for n,h in(('a',A),('b',B),('c',C),('d',D),('e',E)): g.set_content(h); g.screenshot(path=str(H/f'screen-{n}.jpg'),type='jpeg',quality=80)
+
+# Made-up silo signs: a small lit sign in a big dark photo, like one taken from the ground
+import random
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+font=lambda pat,z: ImageFont.truetype(sorted(glob.glob(f'/usr/share/fonts/**/{pat}',recursive=True))[0],z)
+def sign(name,a,b,lines,seed):
+    random.seed(seed); W_,H_=1450,2576; im=Image.new('RGB',(W_,H_),(22,22,28)); d=ImageDraw.Draw(im)
+    for _ in range(9): x=random.randint(-300,W_); y=random.randint(1300,H_); d.line([(x,y),(x+random.randint(400,1300),y+random.randint(-60,900))],fill=random.choice([(60,120,50),(120,110,100),(90,160,60),(40,60,90)]),width=random.randint(40,110))
+    p=Image.new('RGB',(680,370),(60,140,70)); q=ImageDraw.Draw(p); f=font('*Sans-Bold.ttf',46)
+    for xy,t in(((240,40),'FILLING'),((20,150),a),((590,150),b)): q.text(xy,t,font=f,fill=(28,38,30))
+    for x,y in((115,115),(115,245),(565,115),(565,245)): q.ellipse([x-28,y-28,x+28,y+28],fill=(225,255,230))
+    q.rectangle([200,200,480,312],fill=(215,10,8)); t=Image.new('L',(132,40),0); k=ImageDraw.Draw(t); k.fontmode='1'; g=font('*Mono-Bold.ttf',17)
+    for i,l in enumerate(lines): k.text((2,-1+i*20),l,font=g,fill=255)
+    t=t.resize((264,96),Image.NEAREST); p.paste((255,225,215),(208,208),t); im.paste(p,(270,880)); im.filter(ImageFilter.GaussianBlur(1.3)).save(H/f'{name}.jpg',quality=82)
+sign('sign-a','A1','A2',['1 71% 177T','2 56% 155T'],3); sign('sign-b','B1','B2',['1 14%  38T','2 83% 199T'],8)
