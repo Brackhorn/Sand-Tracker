@@ -155,10 +155,10 @@ Put one entry in "silos" for each silo that has its own weight, and one entry in
 const ASK_SIGN = `This is a photo of a sign on frac sand silos. Two silo names are painted on it, one at each side, and a lit red display has two lines. Each line is a line number, then percent full, then tons of sand followed by the letter T. Copy the display digit by digit and answer with only a JSON object:
 {"silos": [{"name": "silo name painted on the sign", "percent": the percent on that line, "weight": the tons on that line, "unit": "ton"}], "orders": []}
 Line 1 is the silo whose painted name ends in 1 and line 2 is the one whose name ends in 2. If you can't clearly see the display, or a painted name, or any digit of a number, use null for it. Never guess.`;
-function agree(a, b) { // two readers have to see the same weight, or it's left for a person to type
-  if (!a || !b) return null;
-  const key = n => n.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^SILO/, ''), other = new Map(b.silos.map(s => [key(s.name), s.lb]));
-  return { silos: a.silos.map(s => ({ ...s, lb: s.lb !== null && s.lb <= 6e5 && other.get(key(s.name)) === s.lb ? s.lb : null })), orders: [] };
+function agree(second, main) { // the better reader's weights, unless the other one saw a different believable weight; then a person types it
+  if (!main) return null;
+  const key = n => n.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^SILO/, ''), fits = lb => lb !== null && lb <= 6e5, other = new Map((second?.silos || []).map(s => [key(s.name), s.lb]));
+  return { silos: main.silos.map(s => { const o = other.get(key(s.name)) ?? null; return { ...s, lb: fits(s.lb) && !(fits(o) && o !== s.lb) ? s.lb : null }; }), orders: [] };
 }
 function tidyScreen(x) {
   let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
