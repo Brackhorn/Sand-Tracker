@@ -53,37 +53,37 @@ try:
         g.fill('#f-text', json.dumps(copy)); g.click('#sheet .go'); g.wait_for_selector('.silos button'); until(g, "localStorage['swt-outbox']==='{}'")
         assert g.locator('.silos b').all_inner_texts() == ['A1', 'A2', 'B1', 'B2'] and 'Moved Pad' in g.inner_text('#title'); g.wait_for_timeout(300); g.screenshot(path=tmp + '/silos.png')
         # a second device sees it, and sees changes
-        c2, g2 = phone(True); g2.wait_for_selector('#signin'); login(g2, 'wrong password'); g2.wait_for_selector('text=isn’t right'); g2.screenshot(path=tmp + '/signin.png'); login(g2, name=' driver.one '); g2.wait_for_selector('.silos button'); assert '3 coming' in g2.inner_text('.silos')
+        c2, g2 = phone(True); g2.wait_for_selector('#signin'); login(g2, 'wrong password'); g2.wait_for_selector('text=isn’t right'); g2.screenshot(path=tmp + '/signin.png'); login(g2, name=' driver.one '); g2.wait_for_selector('.silos button'); assert '3 coming' in g2.inner_text('#tot')
         g.click('#view [data-a=order]'); g.click('[data-a=plus]'); g.click('#sheet form>.go'); until(g, "localStorage['swt-outbox']==='{}'")
-        g2.evaluate("dispatchEvent(new Event('online'))"); until(g2, "document.querySelector('#sub').textContent.includes('5 on the way')"); g2.screenshot(path=tmp + '/dark.png')
-        g.click('#toast button'); until(g, "localStorage['swt-outbox']==='{}'"); g2.evaluate("dispatchEvent(new Event('online'))"); until(g2, "document.querySelector('#sub').textContent.includes('3 on the way')")
+        g2.evaluate("dispatchEvent(new Event('online'))"); until(g2, "document.querySelector('#tot').textContent.includes('5 coming')"); g2.screenshot(path=tmp + '/dark.png')
+        g.click('#toast button'); until(g, "localStorage['swt-outbox']==='{}'"); g2.evaluate("dispatchEvent(new Event('online'))"); until(g2, "document.querySelector('#tot').textContent.includes('3 coming')")
         # names are text, never markup
-        g.click('nav [data-id=wells]'); assert g.locator('h2:has-text("Well <b>1</b>")').count() == 1
+        g.click('nav [data-id=wells]'); assert g.locator('.name:has-text("Well <b>1</b>")').count() == 1
         # copy out equals what came in
         g.click('nav [data-id=site]'); g.click('[data-a=copySite]'); out = json.loads(g.input_value('#f-out')); assert out == copy, out; g.click('[data-a=close]')
         # no signal: opens with the last numbers, keeps a new order, saves it later
         g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.reload(); g.wait_for_selector('.silos button'); g.wait_for_timeout(500)
         c.set_offline(True); g.reload(); g.wait_for_selector('.silos button'); assert g.locator('#signin').count() == 0
-        g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_selector('text=Not saved yet'); assert '4 on the way' in g.inner_text('#sub')
-        g.reload(); g.wait_for_selector('.silos button'); assert '4 on the way' in g.inner_text('#sub')
+        g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_selector('text=Not saved yet'); assert '4 coming' in g.inner_text('#tot')
+        g.reload(); g.wait_for_selector('.silos button'); assert '4 coming' in g.inner_text('#tot')
         c.set_offline(False); g.evaluate("dispatchEvent(new Event('online'))"); until(g, "localStorage['swt-outbox']==='{}'", timeout=40000)
-        g2.evaluate("dispatchEvent(new Event('online'))"); until(g2, "document.querySelector('#sub').textContent.includes('4 on the way')")
+        g2.evaluate("dispatchEvent(new Event('online'))"); until(g2, "document.querySelector('#tot').textContent.includes('4 coming')")
         ck = next(k for k in c.cookies() if 'sand' in k['name']); assert ck['httpOnly'] and ck['secure'] and ck['sameSite'] == 'Strict'
         H = {**J, 'x-sand': g.evaluate("JSON.parse(localStorage['swt-user']).account"), 'cookie': f"{ck['name']}={ck['value']}"}
         assert req('GET', '/api/docs?c=sites', **H)[0] == 200
         for bad in ['sessions/x', 'sites/a/other/b', 'sites', 'sites/a/items/../x']: assert req('PUT', '/api/docs?p=' + bad, b'{}', **H)[0] == 400, bad
         assert req('PUT', '/api/docs?p=sites/a', b'[1]', **H)[0] == 400
         # a ticket photo: read, matched to the first truck on the way, checked, saved, found again
-        T = ROOT / 'test/tickets/ticket-a.jpg'; g.click('nav [data-id=silos]'); before = g.inner_text('#tot'); assert '4' in before and 'total trucks' in before, before
+        T = ROOT / 'test/tickets/ticket-a.jpg'; g.click('nav [data-id=silos]'); before = g.inner_text('#tot'); assert '4' in before and 'Total trucks' in before, before
         def shoot(sel='#view [data-a=cam]'):
             with g.expect_file_chooser() as fc: g.click(sel)
             fc.value.set_files(T)
-        shoot(); g.wait_for_selector('text=Check these against'); assert (g.input_value('#f-lb'), g.input_value('#f-tno'), g.input_value('#f-po'), g.input_value('#f-trk'), g.input_value('#f-driver')) == ('48,440', '00718264', 'PO-44719-B', 'T-318', 'Miguel Ortega')
-        assert 'first truck on the way to A1' in g.inner_text('#tk-note'); g.wait_for_timeout(200); g.screenshot(path=tmp + '/ticket.png'); g.click('#sheet form>.go'); until(g, "localStorage['swt-outbox']==='{}'"); assert '1 unloaded, 3 coming' in g.inner_text('#tot'), g.inner_text('#tot')
+        shoot(); g.wait_for_selector('text=Check these before'); assert (g.input_value('#f-lb'), g.input_value('#f-tno'), g.input_value('#f-po'), g.input_value('#f-trk'), g.input_value('#f-driver')) == ('48,440', '00718264', 'PO-44719-B', 'T-318', 'Miguel Ortega')
+        assert 'Matches 100 mesh. Fills in' in g.inner_text('#tk-note') and g.inner_text('#tk-into') == 'Going into A1'; g.wait_for_timeout(200); g.screenshot(path=tmp + '/ticket.png'); g.click('#sheet form>.go'); until(g, "localStorage['swt-outbox']==='{}'"); assert '1 in, 3 coming' in g.inner_text('#tot'), g.inner_text('#tot')
         until(g, "sandDb.waiting().then(n=>n===0)"); g.click('nav [data-id=trucks]'); g.fill('#q', '718264'); assert g.locator('#view .list li').count() == 1; g.screenshot(path=tmp + '/trucks.png')
         g.click('#view .open'); g.click('[data-a=photo]'); until(g, "document.querySelector('#ph')?.naturalWidth>0"); g.screenshot(path=tmp + '/photo.png'); pid = g.evaluate("document.querySelector('#ph').src").split('id=')[1]; g.click('[data-a=close]'); g.fill('#q', '')
         # the same ticket twice is questioned; no signal and no reader both still keep the photo
-        g.click('nav [data-id=silos]'); shoot(); g.wait_for_selector('text=Check these against'); g.click('#sheet form>.go'); g.wait_for_selector('text=is already saved'); g.click('[data-a=close]')
+        g.click('nav [data-id=silos]'); shoot(); g.wait_for_selector('text=Check these before'); g.click('#sheet form>.go'); g.wait_for_selector('text=is already saved'); g.click('[data-a=close]')
         req('GET', '/api/test-down'); shoot(); g.wait_for_selector('text=read this one'); g.click('[data-a=close]'); req('GET', '/api/test-down')
         c.set_offline(True); shoot(); g.wait_for_selector('text=No signal to read it'); g.fill('#f-tno', 'OFFLINE-1'); g.fill('#f-lb', '47,000'); g.click('#sheet form>.go'); g.wait_for_timeout(300); assert g.evaluate('sandDb.waiting()') == 1
         c.set_offline(False); g.evaluate("dispatchEvent(new Event('online'))"); until(g, "localStorage['swt-outbox']==='{}'", 40000); until(g, "sandDb.waiting().then(n=>n===0)", 30000)
@@ -105,7 +105,7 @@ try:
         g4.click('#signin .go'); g4.wait_for_selector('.silos button'); assert req('GET', '/api/docs?c=sites', **H)[0] == 401
         # the first phone is asked to sign in again and keeps its unsaved edit
         g.click('nav [data-id=silos]'); g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_selector('#signin h1:has-text("Sign in")'); login(g, 'brand new pass'); g.wait_for_selector('#signin', state='detached'); until(g, "localStorage['swt-outbox']==='{}'", 40000)
-        g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#sub').textContent.includes('3 on the way')")
+        g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#tot').textContent.includes('3 coming')")
         g.click('nav [data-id=site]'); g.click('[data-a=account]'); g.wait_for_selector('text=Signed in as driver.one'); g.screenshot(path=tmp + '/account.png'); g.click('[data-to=password]'); g.fill('#a-pw', 'brand new pass'); g.fill('#a-new', PW); g.click('#signin .go'); saved(g); g.click('#signin .go'); g.wait_for_selector('#signin', state='detached')
         ck = next(k for k in c.cookies() if 'sand' in k['name']); H['cookie'] = f"{ck['name']}={ck['value']}"; assert req('GET', '/api/docs?c=sites', **H)[0] == 200
         # signing out ends the session itself and clears the phone
