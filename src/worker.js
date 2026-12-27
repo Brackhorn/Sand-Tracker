@@ -160,7 +160,7 @@ function tidyScreen(x) {
   const orders = (o.orders || []).slice(0, 40).map(r => { let lb = w(r?.weight, r?.unit) || 0; if (lb > 0 && lb < 200) lb *= 2000; // tons with the unit missed
     const tno = t(r?.ticket).replace(/^#\s*/, ''), ord = t(r?.order).replace(/^#\s*/, '');
     return { ord: ord === tno ? '' : ord, tno, po: t(r?.po), trk: t(r?.truck), driver: t(r?.driver), silo: t(r?.silo, 30), sand: t(r?.sand, 30), status: t(r?.status, 30), lb: lb >= 1000 && lb <= 200000 ? lb : 0 }; })
-    .filter(r => r.ord || r.tno || r.po || r.trk || r.driver || r.silo);
+    .filter(r => r.ord || r.tno || r.po || r.trk || r.driver || r.silo || r.sand);
   return { silos: orders.length ? silos.filter(s => s.lb !== null) : silos, orders }; // a silo named only as where a truck is going isn't a reading
 }
 async function readPicture(req, env, me, screen) {
