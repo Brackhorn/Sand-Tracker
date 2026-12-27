@@ -13,6 +13,7 @@ with sync_playwright() as p:
     g.route('**/fonts*/**',lambda r:r.abort())
     g.goto(PAGE); g.wait_for_timeout(400); g.screenshot(path='0.png')
     g.fill('#f-name','Test Pad'); g.click('form .go'); g.wait_for_timeout(300)
+    assert g.locator('.silos b').all_inner_texts()==['A1','A2','B1','B2']
     for i,(m,l) in enumerate([('100 mesh','250000'),('100 mesh','120,000'),('40/70','300000'),('40/70','380000')],1):
         g.click(f'[data-a=siloEdit][data-id=silo-{i}]') if False else (g.click(f'#view [data-id=silo-{i}]'),g.click('#sheet [data-a=siloEdit]'))
         g.select_option('#f-mesh',m); g.fill('#f-lv',l); g.click('#sheet form>.go')
@@ -41,6 +42,7 @@ with sync_playwright() as p:
     g.click('nav [data-id=silos]'); g.click('[data-a=report]'); print(g.inner_text('#sheet pre')); g.click('[data-a=close]')
     g.evaluate('window.FAIL=1'); g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_timeout(200); print(g.inner_text('#note'), g.inner_text('#sub'))
     g.evaluate('window.FAIL=0'); g.wait_for_timeout(3500); print('note hidden',g.is_hidden('#note'), g.evaluate('localStorage["swt-outbox"]'))
-    g.click('nav [data-id=site]'); g.click('[data-a=newSite]'); g.select_option('#f-type','Solaris'); g.click('#sheet form .go'); g.wait_for_timeout(300); print(g.locator('.silos button').count()); g.emulate_media(color_scheme='dark'); g.screenshot(path='5.png')
+    g.click('nav [data-id=site]'); g.click('[data-a=newSite]'); g.select_option('#f-type','Solaris'); g.click('#sheet form .go'); g.wait_for_timeout(300); names=lambda:g.locator('.silos b').all_inner_texts(); assert names()==[f'Silo {n}' for n in range(1,7)],names()
+    g.click('nav [data-id=site]'); g.click('[data-a=newSite]'); g.select_option('#f-type','Solaris2'); g.click('#sheet form .go'); g.wait_for_timeout(300); assert names()==[f'Silo {n}' for n in range(7,13)],names(); assert g.inner_text('#sub').startswith('Solaris,'); print('silo names ok'); g.emulate_media(color_scheme='dark'); g.screenshot(path='5.png')
     print('overflow',g.evaluate('document.documentElement.scrollWidth'))
     b.close()

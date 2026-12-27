@@ -2,7 +2,7 @@
 
 A one-page phone app for frac sand coordinating: silos, trucks and wells.
 
-- **Silos:** drawn filling with sand, 8 trucks to a silo, with trucks on the way striped and a warning past 8. Each truck can have a PO, weight and driver. Sandmax sites start with 4 silos, Solaris with 6.
+- **Silos:** drawn filling with sand, 8 trucks to a silo, with trucks on the way striped and a warning past 8. Each truck can have a PO, weight and driver. Sandmax sites start with silos A1, A2, B1 and B2; Solaris sites with 1 to 6 or 7 to 12.
 - **Wells:** current stage, stages left, pounds pumped against plan by mesh, start and end times. Works when the stage number or the total isn't known; either can be filled in later.
 - **Trucks:** a searchable log of every truck.
 - **Shift report:** one tap copies silo levels, well stages and the last 12 hours as text.
