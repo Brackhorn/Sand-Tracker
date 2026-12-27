@@ -35,6 +35,10 @@ Whoever makes a pad can invite people with a link (`/#join=<secret>`, good for a
 
 A shared pad shows up for the person as a site named by their share's id (`shr_...`). Profiles (name, job, shift, phone) are shown to people on the same pad.
 
+## Days off
+
+A board for a crew's days off (a site of type `Crew`, with its own invites, separate from pads): who's off now, week by week, a calendar, people and a log of changes. Breaks run Wednesday to Tuesday with at least 4 work weeks between them. Everyone on the board can ask for days and cancel their own (`daysOff` in `src/worker.js`); only management confirms, denies, adds and removes. No names or dates are kept in this repo.
+
 ## How it saves
 
 Documents at `sites/<id>` and `sites/<id>/items/<id>`, where `kind` is silo, well, stage, load or draw. Edits show at once, wait on the phone until they're saved, and retry. Devices check for each other's changes every 15 seconds.

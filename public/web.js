@@ -97,10 +97,11 @@ function tell(text, go, yes) { // a small full-screen message, with a yes when t
   f.onsubmit = e => { e.preventDefault(); e.stopPropagation(); if (yes) { f.querySelector('.go').disabled = true; yes(); } };
 }
 async function opened() {
-  const token = secret(location.hash); if (location.hash.startsWith('#join=')) history.replaceState(null, '', location.pathname);
+  const fresh = secret(location.hash), token = fresh || noted('token'); if (fresh) note('token', fresh); // kept until it's been looked up, so a reload or no signal doesn't lose it
+  if (location.hash.startsWith('#join=')) history.replaceState(null, '', location.pathname);
   if (token) {
-    try { invite = { ...await call('POST', 'peek', { token }), token }; note('invite', invite); note('ok'); }
-    catch (x) { return tell(x.message); }
+    try { invite = { ...await call('POST', 'peek', { token }), token }; note('invite', invite); note('ok'); note('token'); }
+    catch (x) { if (x.status && x.status !== 429) note('token'); return tell(x.message); }
   }
   if (!invite) return;
   if (asking || !me) { asking = true; return show(me ? 'in' : 'create'); }
