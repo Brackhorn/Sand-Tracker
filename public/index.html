@@ -27,6 +27,8 @@ button.go{background:var(--go);color:var(--goink)}button.txt{background:none;col
 </style></head><body>
 <style>
 header{background:var(--head);padding:calc(16px + env(safe-area-inset-top,0px)) 0 14px}header h1{font-size:34px}
+#tot{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--ink) 25%,transparent)}#tot b{font:700 34px/1 "Barlow Condensed","Arial Narrow",sans-serif;margin-right:6px}#tot span{font-weight:600}#tot small{display:block;font-size:14px}
+.pic{display:block;width:100%;max-height:260px;object-fit:contain;background:var(--soft);border-radius:8px}.pic.big{max-height:none}.pan{overflow:auto;max-height:62dvh}.pan .in{width:260%;max-width:none}
 #note{background:var(--soft);padding:10px 0;font-size:14px}
 section{padding:22px 0;border-bottom:1px solid var(--line)}section:last-child{border:0}
 .silos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.silos.three{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:20px}
@@ -54,10 +56,11 @@ input,select{width:100%;min-height:46px;border:1px solid var(--dim);border-radiu
 #toast{position:fixed;z-index:9;inset:auto 16px calc(76px + env(safe-area-inset-bottom,0px));max-width:520px;margin:auto;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between;border:0;width:auto}#toast button{background:none;text-decoration:underline}
 @media(min-width:700px){.tank{height:280px;max-width:150px}.three .tank{height:220px}}
 </style>
-<header><div class="wrap"><h1 id="title">Silo and well tracker</h1><p id="sub" class="sm">Loading your site…</p></div></header>
+<header><div class="wrap"><h1 id="title">Silo and well tracker</h1><p id="sub" class="sm">Loading your site…</p><div id="tot" hidden></div></div></header>
+<input id="cam" type="file" accept="image/*" hidden aria-label="Ticket photo">
 <div id="note" role="status" hidden><div class="wrap"></div></div>
 <main class="wrap">
-<div id="find" hidden style="padding-top:18px"><label for="q">Find a truck<input id="q" type="search" placeholder="PO, driver, silo or mesh" autocomplete="off"></label><div class="acts" id="filters"></div></div>
+<div id="find" hidden style="padding-top:18px"><label for="q">Find a truck<input id="q" type="search" placeholder="Ticket, PO, truck, driver, silo or date" autocomplete="off"></label><div class="acts" id="filters"></div></div>
 <div id="view"></div>
 </main>
 <nav hidden aria-label="Sections"><div class="wrap"></div></nav>
@@ -114,6 +117,10 @@ function current(w){const st=running(w);if(st)return st;const n=nowOf(w);return 
 const lab=n=>n?'stage '+n:'stage';
 const leftText=(w,c)=>{const f=stagesOf(w).filter(x=>x.end).length;return[c.n&&w.total?(w.total-c.n)+' left after this one, '+w.total+' total':w.total?w.total+' total, stage number not known':c.n?'Total stages not known':'Stage number and total not known',f?f+' finished since you started tracking':''].filter(Boolean).join('. ')};
 const pumped=id=>{const o={};for(const d of draw())if(d.stage===id)o[d.mesh]=(o[d.mesh]||0)+d.lb;return o};
+const scan=()=>!!window.sandDb?.readTicket;
+function totals(){const l=load(),ws=wells();let done=0,all_=0,sure=true;for(const w of ws){const c=current(w),f=stagesOf(w).filter(x=>x.end).length;if(!c)done+=w.total;else if(c.n)done+=c.n-1;else{done+=f;sure=false}all_=w.total&&all_!==null?all_+w.total:null}
+ return{trucks:l.length,inn:l.filter(x=>x.inAt).length,way:l.filter(x=>!x.inAt).length,done,all:ws.length?all_:null,sure}}
+const doneText=t=>t.all?'of '+t.all+' on every well':t.sure?'total not known':'counted since you started';
 const plan=p=>{const o={};for(const x of p||[])if(x.lb)o[x.mesh]=(o[x.mesh]||0)+x.lb;return o};
 const mesh=m=>m||'No mesh set';
 
@@ -123,17 +130,17 @@ function vSilos(){const ss=silos(),ws=way();
  const per={};for(const w of wells()){if(!current(w))continue;for(const[m,n]of Object.entries(plan(w.plan)))(per[m]||=[]).push(n)}
  return`<section><div class="silos ${ss.length>4||ss.length===3?'three':''}">${ss.map(s=>{const l=level(s),p=Math.min(100,l/cap()*100),y=Math.min(100-p,wayLb(s.id)/cap()*100),n=way(s.id).length;
   return`<button data-a="silo" data-id="${esc(s.id)}" aria-label="${esc(s.name)}, ${esc(mesh(s.mesh))}, ${trucks(l/site.truckLb)} of 8 in the silo, ${n} on the way"><div class="tank"><i style="height:${p}%"></i><u style="bottom:${p}%;height:${y}%"></u><s></s></div><b>${esc(s.name)}</b><span>${esc(mesh(s.mesh))}</span><span>${one(l/site.truckLb)} of 8 in</span><span class="${n?'warn':'dim'}">${n} coming</span></button>`}).join('')}</div>
- ${ss.length?`<div class="acts" style="margin-top:20px"><button class="go" data-a="order">Order trucks</button><button data-a="report">Copy shift report</button></div>`:'<p>No silos yet. Add them on the Site tab.</p>'}</section>
+ ${ss.length?`<div class="acts" style="margin-top:20px"><button class="go" data-a="order">Order trucks</button>${scan()?'<button data-a="cam">Scan a ticket</button>':''}<button data-a="report">Copy shift report</button></div>`:'<p>No silos yet. Add them on the Site tab.</p>'}</section>
  <section><h2>On the way</h2>${ws.length?`<ul class="list">${ws.map(rowT).join('')}</ul>`:'<p class="dim">No trucks ordered right now.</p>'}</section>
  ${ss.length?`<section><h2>Sand on site</h2><ul class="list">${Object.entries(by).map(([m,b])=>{const a=per[m],avg=a&&a.reduce((x,y)=>x+y,0)/a.length;return`<li><div class="x" style="flex:1"><b>${esc(mesh(m==='undefined'?'':m))}</b><div class="sm dim">${lb(b.way)} more on the way</div></div><div style="text-align:end"><b>${lb(b.on)}</b><div class="sm dim">${avg?'about '+one(b.on/avg)+' stages':'no stage plan'}</div></div></li>`}).join('')}</ul></section>`:''}`}
-function rowT(l){const s=all[l.silo];return`<li><button class="open" data-a="truck" data-id="${esc(l.id)}"><b>${esc(s?.name||'Removed silo')}, ${esc(mesh(l.mesh))}</b><span>${[l.po&&'PO '+esc(l.po),l.driver&&esc(l.driver),l.lb&&lb(l.lb)].filter(Boolean).join(', ')||'Tap to add PO, weight, driver'}</span><span>${l.inAt?'Unloaded '+time(l.inAt):'Ordered '+time(l.at)+', '+dur(Date.now()-l.at)+' ago'}</span></button>${l.inAt?'':`<button data-a="unload" data-id="${esc(l.id)}">Unloaded</button>`}</li>`}
+function rowT(l){const s=all[l.silo];return`<li><button class="open" data-a="truck" data-id="${esc(l.id)}"><b>${esc(s?.name||'Removed silo')}, ${esc(mesh(l.mesh))}</b><span>${[l.tno&&'Ticket '+esc(l.tno),l.po&&'PO '+esc(l.po),l.trk&&'Truck '+esc(l.trk),l.driver&&esc(l.driver),l.lb&&lb(l.lb),l.pic&&'photo saved'].filter(Boolean).join(', ')||'Tap to add the ticket'}</span><span>${l.inAt?'Unloaded '+time(l.inAt):'Ordered '+time(l.at)+', '+dur(Date.now()-l.at)+' ago'}</span></button>${l.inAt?'':`<button data-a="unload" data-id="${esc(l.id)}">Unloaded</button>`}</li>`}
 function bars(pl,pu){const ms=[...new Set([...Object.keys(pl),...Object.keys(pu)])];return ms.map(m=>{const a=pu[m]||0,b=pl[m]||0;return`<div class="row sp sm"><b>${esc(mesh(m))}</b><span>${lb(a)}${b?' of '+lb(b):', no plan'}</span></div><div class="bar ${b&&a>b*1.02?'over':''}"><i style="width:${b?Math.min(100,a/b*100):a?100:0}%"></i></div>`}).join('')||'<p class="dim sm">No sand plan set. Tap Details to add one.</p>'}
 function vWells(){const ws=wells();return ws.map(w=>{const c=current(w);return`<section><div class="row sp"><h2>${esc(w.name)}</h2><button class="txt" data-a="well" data-id="${esc(w.id)}">Details</button></div>
  ${c?`<p class="big stage">${c.n?'Stage '+c.n:c.start?'Stage running':'Next stage'}</p><p>${leftText(w,c)}</p><p class="${c.start?'':'dim'}" style="margin-bottom:12px">${c.start?'Started '+time(c.start)+', running '+dur(Date.now()-c.start):'Not started'}</p>${bars(plan(c.plan),c.id?pumped(c.id):{})}
  <div class="acts">${c.start?`<button data-a="log" data-id="${esc(w.id)}">Log sand</button><button class="go" data-a="finish" data-id="${esc(w.id)}">Finish stage</button>`:`<button class="go" data-a="start" data-id="${esc(w.id)}">Start ${c.n?'stage '+c.n:'next stage'}</button>`}</div>`:`<p class="big stage">Done</p><p>All ${w.total} stages finished. If there are more, change the total in Details.</p>`}</section>`}).join('')||'<section><p>No wells yet. Add them on the Site tab.</p></section>'}
 function vTrucks(){let l=load().sort((a,b)=>(b.inAt||b.at)-(a.inAt||a.at));const day=Date.now()-432e5,inn=l.filter(x=>x.inAt>day);
- if(filter!=='all')l=l.filter(x=>filter==='way'?!x.inAt:x.inAt);
- const s=q.trim().toLowerCase();if(s)l=l.filter(x=>[x.po,x.driver,x.mesh,all[x.silo]?.name].join(' ').toLowerCase().includes(s));
+ if(filter!=='all')l=l.filter(x=>filter==='way'?!x.inAt:filter==='pic'?x.pic:x.inAt);
+ const s=q.trim().toLowerCase();if(s)l=l.filter(x=>[x.po,x.driver,x.mesh,x.tno,x.trk,all[x.silo]?.name,new Date(x.inAt||x.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}),new Date(x.inAt||x.at).toLocaleDateString('en-US')].join(' ').toLowerCase().includes(s));
  return`<section><h2>${inn.length} unloaded in the last 12 hours</h2><p class="dim">${lb(inn.reduce((a,x)=>a+(x.lb||site.truckLb),0))} of sand</p><ul class="list">${l.slice(0,shown).map(rowT).join('')||'<li class="dim">No trucks match.</li>'}</ul>${l.length>shown?'<button data-a="more">Show more</button>':''}</section>`}
 function vSite(){const o=Object.entries(S()).sort((a,b)=>b[1].created-a[1].created);
  return`<section><h2>${esc(site.name)}</h2><p class="dim">${esc(site.type)}. ${lb(site.truckLb)} counts as one truck. Mesh: ${esc(site.meshes.join(', '))}.</p><div class="acts"><button data-a="siteEdit">Edit site</button><button data-a="report">Copy shift report</button></div></section>
@@ -146,8 +153,9 @@ function render(){all=Object.fromEntries(Object.entries(I()).map(([id,v])=>[id,{
  $('nav').hidden=!site;$('#find').hidden=!site||tab!=='trucks';
  if(!site){if(ready&&!Object.keys(S()).length){$('#title').textContent='Silo and well tracker';$('#sub').textContent='Set up your site to start';if(!$('#view form'))$('#view').innerHTML='<section>'+siteForm({name:'',type:'Sandmax',truckLb:50000,meshes:['100 mesh','40/70']},1)+'</section>'}return}
  $('#title').textContent=site.name;$('#sub').textContent=itemsReady||Object.keys(all).length?`${site.type}, ${way().length} on the way`:'Loading your site…';
+ const t=totals();$('#tot').hidden=!itemsReady&&!Object.keys(all).length;$('#tot').innerHTML=`<div><b>${t.trucks.toLocaleString('en-US')}</b><span>total ${t.trucks===1?'truck':'trucks'}</span><small>${t.inn} unloaded, ${t.way} coming</small></div><div><b>${t.done.toLocaleString('en-US')}</b><span>total ${t.done===1?'stage':'stages'} done</span><small>${doneText(t)}</small></div>`;
  $('nav div').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-a="tab" data-id="${k}" aria-current="${k===tab}">${v[0]}</button>`).join('');
- $('#filters').innerHTML=[['all','All'],['way','On the way'],['in','Unloaded']].map(([k,t])=>`<button data-a="filter" data-id="${k}" aria-pressed="${k===filter}" class="${k===filter?'go':''}" style="flex-basis:90px">${t}</button>`).join('');
+ $('#filters').innerHTML=[['all','All'],['way','On the way'],['in','Unloaded'],...(scan()?[['pic','Has ticket']]:[])].map(([k,t])=>`<button data-a="filter" data-id="${k}" aria-pressed="${k===filter}" class="${k===filter?'go':''}" style="flex-basis:90px">${t}</button>`).join('');
  if(itemsReady||Object.keys(all).length)$('#view').innerHTML=tabs[tab][1]()}
 
 /* forms */
@@ -163,8 +171,10 @@ const sandRows=()=>silos().map(s=>F('s-'+s.id,`${esc(s.name)}, ${esc(mesh(s.mesh
 const sheets={
  silo(id){const s=all[id],l=level(s),r=room(s);return wrap(esc(s.name),`<p>${esc(mesh(s.mesh))}. ${lb(l)} in the silo, ${trucks(l/site.truckLb)} of 8. ${r>0?'Room to order '+r+' more.':'<span class="warn">Full with what’s on the way.</span>'}</p><div class="acts"><button type="button" class="go" data-a="order" data-id="${esc(id)}">Order trucks</button><button type="button" data-a="siloEdit" data-id="${esc(id)}">Set level or mesh</button></div><h3>On the way</h3><ul class="list">${way(id).map(l=>rowT(l)).join('')||'<li class="dim">None.</li>'}</ul><h3>Last unloaded</h3><ul class="list">${load().filter(x=>x.silo===id&&x.inAt).sort((a,b)=>b.inAt-a.inAt).slice(0,8).map(rowT).join('')||'<li class="dim">None yet.</li>'}</ul>`)},
  order(id){const ss=silos();id=all[id]?id:[...ss].sort((a,b)=>room(b)-room(a))[0].id;return wrap('Order trucks',`${Sel('silo','Silo',id,ss.map(s=>[s.id,`${s.name}, ${mesh(s.mesh)}`]))}<label for="f-count">Trucks<div class="step"><button type="button" data-a="less" aria-label="One less">−</button><input id="f-count" name="count" value="1" ${N}><button type="button" data-a="plus" aria-label="One more">+</button></div></label><p id="room"></p>${F('po','PO number','','Optional')}<div class="two">${F('lb','Weight (lb)','','Optional',N)}${F('driver','Driver','','Optional')}</div>`,'Order')},
- truck(id){const l=all[id];return wrap('Truck',`${Sel('silo','Silo',l.silo,[...silos().map(s=>[s.id,`${s.name}, ${mesh(s.mesh)}`]),...(all[l.silo]?[]:[[l.silo,'Removed silo']])])}${F('po','PO number',l.po)}<div class="two">${F('lb','Weight (lb)',comma(l.lb),'',N)}${F('driver','Driver',l.driver)}</div>${F('at','Ordered',local(l.at),'',T)}${F('inAt','Unloaded',local(l.inAt),'Leave empty if it’s still on the way',T)}`,'Save truck',`<button type="button" class="txt" data-a="drop" data-id="${esc(id)}">Cancel this truck</button>`)},
- unload(id){const l=all[id];return wrap('Truck unloaded',`<p>Into ${esc(all[l.silo]?.name)}, ${esc(mesh(l.mesh))}.</p>${F('lb','Weight (lb)',comma(l.lb),'Empty counts as '+lb(site.truckLb),N)}<div class="two">${F('po','PO number',l.po)}${F('driver','Driver',l.driver)}</div>${F('inAt','Time','','Empty means now',T)}`,'Mark unloaded')},
+ truck(id){const l=all[id];return wrap('Truck',`${Sel('silo','Silo',l.silo,[...silos().map(s=>[s.id,`${s.name}, ${mesh(s.mesh)}`]),...(all[l.silo]?[]:[[l.silo,'Removed silo']])])}${F('po','PO number',l.po)}<div class="two">${F('lb','Weight (lb)',comma(l.lb),'',N)}${F('driver','Driver',l.driver)}${F('tno','Ticket number',l.tno)}${F('trk','Truck number',l.trk)}</div>${ticketBtns(id)}${F('at','Ordered',local(l.at),'',T)}${F('inAt','Unloaded',local(l.inAt),'Leave empty if it’s still on the way',T)}`,'Save truck',`<button type="button" class="txt" data-a="drop" data-id="${esc(id)}">Cancel this truck</button>`)},
+ unload(id){const l=all[id];return wrap('Truck unloaded',`<p>Into ${esc(all[l.silo]?.name)}, ${esc(mesh(l.mesh))}.</p>${F('lb','Weight (lb)',comma(l.lb),'Empty counts as '+lb(site.truckLb),N)}<div class="two">${F('po','PO number',l.po)}${F('driver','Driver',l.driver)}${F('tno','Ticket number',l.tno)}${F('trk','Truck number',l.trk)}</div>${ticketBtns(id)}${F('inAt','Time','','Empty means now',T)}`,'Mark unloaded')},
+ ticket(id){const l=id&&all[id],s=l?l.silo:way()[0]?.silo||silos()[0]?.id;return wrap('Ticket',`<img class="pic" id="tk-pic" alt="The ticket you took a picture of"><p id="tk-say" role="status">Reading the ticket…</p>${Sel('silo','Silo',s,silos().map(x=>[x.id,`${x.name}, ${mesh(x.mesh)}`]))}<p id="tk-note" class="sm"></p><div class="two">${F('lb','Weight (lb)',comma(l?.lb),'',N)}${F('tno','Ticket number',l?.tno)}${F('po','PO number',l?.po)}${F('trk','Truck number',l?.trk)}</div>${F('driver','Driver',l?.driver)}${l?.inAt?'':F('inAt','Unloaded','','Empty means now',T)}`,l?.inAt?'Save ticket':'Save and mark unloaded','<button type="button" data-a="cam" data-id="'+esc(id||'')+'">Take it again</button>')},
+ photo(id){const l=all[id];return wrap(l.tno?'Ticket '+esc(l.tno):'Ticket',`<p class="sm">${esc(all[l.silo]?.name||'Removed silo')}, ${esc(mesh(l.mesh))}, ${l.inAt?'unloaded '+time(l.inAt):'ordered '+time(l.at)}. Tap the picture to zoom.</p><div class="pan"><img class="pic big" id="ph" data-a="zoom" alt="Ticket photo"></div><div class="acts"><button type="button" data-a="cam" data-id="${esc(id)}">Take a new one</button><button type="button" data-a="dropPic" data-id="${esc(id)}">Delete photo</button></div>`,'')},
  siloEdit(id){const s=all[id]||{name:'Silo '+(silos().length+1),mesh:''};return wrap(id?'Edit '+esc(s.name):'Add silo',`${F('name','Name',s.name)}${Sel('mesh','Mesh',s.mesh,meshOpts(s.mesh))}${F('lv','Sand in it now (lb)',id?comma(level(all[id])):'','One truck is '+lb(site.truckLb)+'. Correct this whenever you check the silo.',N)}`,'Save silo',id?`<button type="button" class="txt" data-a="drop" data-id="${esc(id)}">Remove this silo</button>`:'')},
  well(id){const w=all[id],h=stagesOf(w),c=current(w);return wrap(esc(w.name),`<p>${c?leftText(w,c):'All '+w.total+' stages finished'}.</p><div class="acts"><button type="button" data-a="wellEdit" data-id="${esc(id)}">Edit well and sand plan</button></div><h3>Stages</h3><ul class="list">${h.map(s=>{const pl=Object.values(plan(s.plan)).reduce((a,b)=>a+b,0),pu=Object.values(pumped(s.id)).reduce((a,b)=>a+b,0);return`<li><button type="button" class="open" data-a="stage" data-id="${esc(s.id)}"><b>${s.n?'Stage '+s.n:'Stage, number not known'}</b><span>${time(s.start)}${s.end?' to '+time(s.end)+', '+dur(s.end-s.start):', running'}</span><span>${lb(pu)}${pl?' of '+lb(pl):''}</span></button></li>`}).join('')||'<li class="dim">None started here yet.</li>'}</ul>`)},
  wellEdit(id){const w=all[id]||{name:'Well '+(wells().length+1),total:0,now:null,plan:[]};return wrap(id?'Edit '+esc(w.name):'Add well',`${F('name','Name',w.name)}<div class="two">${F('now','Stage it’s on now',(id?running(w)?.n??nowOf(w):'')||'','Empty if you don’t know',N)}${F('total','Total stages',w.total||'','Empty if you don’t know',N)}</div><h3>Sand plan for each stage</h3>${planRows(w.plan)}`,'Save well',id?`<button type="button" class="txt" data-a="drop" data-id="${esc(id)}">Remove this well</button>`:'')},
@@ -177,14 +187,35 @@ const sheets={
  bring(){return wrap('Bring in a site',`<label for="f-text">Paste the copy here<textarea id="f-text" name="text" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>`,'Bring it in')},
  report(){return wrap('Shift report',`<pre style="white-space:pre-wrap;font:inherit;margin:0;user-select:text;-webkit-user-select:text">${esc(report())}</pre>`,'')}
 };
-function open(name,id,vals){if(id&&!all[id])return;sheet={name,id};const d=$('#sheet');document.body.append($('#toast'));d.innerHTML=sheets[name](id);if(vals)for(const k in vals){const e=document.getElementById(k);if(e)e.value=vals[k]}if(!d.open)d.showModal();d.scrollTop=0;roomNote()}
+const ticketBtns=id=>scan()?`<div class="acts">${all[id].pic?`<button type="button" data-a="photo" data-id="${esc(id)}">See the ticket</button>`:`<button type="button" data-a="cam" data-id="${esc(id)}">Take a picture of the ticket</button>`}</div>`:'';
+/* a ticket photo: shown at once, read by the site, then checked and saved by a person */
+let tk=null,camFor='',picSure='';
+const sandOf=m=>{const d=String(m||'').toLowerCase().match(/\d+/g);return d?d.join('/'):''};
+const target=()=>tk?.load&&all[tk.load]?{id:tk.load,...all[tk.load]}:way($('#f-silo')?.value)[0];
+function tkNote(){const e=$('#tk-note');if(!e||!tk)return;const s=all[$('#f-silo').value],l=target(),bad=tk.mesh&&s?.mesh&&sandOf(tk.mesh)!==sandOf(s.mesh);
+ e.className='sm '+(bad?'warn':'dim');e.textContent=bad?`The ticket says ${tk.mesh}, but ${s.name} is ${s.mesh}. Check before you save.`:tk.load?'':l?`Fills in the first truck on the way to ${s.name}, ordered ${time(l.at)}.`:`No truck is on the way to ${s.name}, so this adds one.`}
+async function snap(file,id){let blob;try{blob=await window.sandDb.shrink(file)}catch(e){say(e.message);return}
+ const mine=tk={id:uid(),blob,load:id,mesh:'',hand:{}};open('ticket',id);$('#tk-pic').src=URL.createObjectURL(blob);tkNote();
+ let r,msg='';try{r=await window.sandDb.readTicket(blob)}catch(e){msg=e.status?e.message:'No signal to read it. Type the numbers in; the photo is kept and saves later.'}
+ if(tk!==mine||!$('#tk-say'))return;
+ if(r&&!r.isTicket)msg='This doesn’t look like a sand ticket. Take it again, or type the numbers in.';
+ else if(r){const got={lb:comma(r.lb),tno:r.ticket,po:r.po,trk:r.truck,driver:r.driver};let n=0;for(const k in got)if(got[k]&&!mine.hand[k]){$('#f-'+k).value=got[k];n++}
+  mine.mesh=r.mesh;if(!id&&!mine.hand.silo&&r.mesh){const ss=silos().filter(s=>sandOf(s.mesh)===sandOf(r.mesh)),w=way().find(l=>ss.some(s=>s.id===l.silo));if(w||ss[0])$('#f-silo').value=w?w.silo:ss[0].id}
+  msg=n?'Check these against the ticket before you save.':'Couldn’t make out the numbers. Type them in.'}
+ $('#tk-say').textContent=msg;tkNote()}
+async function showPhoto(id){const i=$('#ph'),p=all[id]?.pic;if(!i||!p)return;i.onerror=()=>{i.replaceWith(Object.assign(document.createElement('p'),{textContent:'The photo can’t be opened right now. It needs signal, or it’s still on the phone that took it.'}))};i.src=await window.sandDb.photoUrl(p)}
+function open(name,id,vals){if(id&&!all[id])return;sheet={name,id};const d=$('#sheet');document.body.append($('#toast'));d.innerHTML=sheets[name](id);if(vals)for(const k in vals){const e=document.getElementById(k);if(e)e.value=vals[k]}if(!d.open)d.showModal();d.scrollTop=0;roomNote();if(name==='photo')showPhoto(id);if(name!=='ticket')tk=null}
 function close(){sheet=null;document.body.append($('#toast'));if($('#sheet').open)$('#sheet').close()}
 function roomNote(){const e=$('#room');if(!e)return;const s=all[$('#f-silo').value],n=num($('#f-count').value),r=Math.max(0,room(s));e.className=n>r?'warn':'dim';e.textContent=n>r?`${s.name} ${r?'only has room for '+r+' more':'is full'}. Ordering ${n} would put it over 8 trucks.`:`Room for ${r} more in ${s.name}.`;$('#sheet .go').textContent=n>r?'Order anyway':'Order '+n}
 const clean=({id,...o})=>o;
 const save={
+ ticket(f,id){const l=target(),s=all[f.silo],t=f.tno.trim(),me=tk,dup=t&&load().find(x=>x.tno&&x.tno.toLowerCase()===t.toLowerCase()&&x.id!==l?.id);
+  if(dup&&me.sure!==t){me.sure=t;return`Ticket ${t} is already saved for ${all[dup.silo]?.name||'another silo'}. Tap again if this is a different truck.`}
+  const i=l?.inAt||when(f.inAt)||Date.now(),key=l?.id||me.id+'t',o={kind:'load',at:Math.min(l?.at||i,i),...(l||{}),silo:f.silo,mesh:l&&l.silo===f.silo?l.mesh:s.mesh,lb:num(f.lb),po:f.po.trim(),driver:f.driver.trim(),tno:t,trk:f.trk.trim(),inAt:i,pic:me.id};
+  window.sandDb.savePhoto(me.id,me.blob).catch(()=>say('The numbers saved, but this phone couldn’t keep the photo. Take it again.'));act(id&&l?.inAt?'Ticket saved':'Unloaded into '+s.name,{[key]:o})},
  order(f){const n=Math.min(20,Math.round(num(f.count)));if(!n)return'Enter how many trucks.';const s=all[f.silo],ch={};for(let i=0;i<n;i++)ch[uid()+i]={kind:'load',silo:f.silo,mesh:s.mesh,at:Date.now(),inAt:0,po:f.po.trim(),lb:num(f.lb),driver:f.driver.trim()};act(`Ordered ${n} for ${s.name}`,ch)},
- truck(f,id){const l=all[id],at=when(f.at,l.at)||l.at,i=when(f.inAt,l.inAt);if(i&&i<at)return'Unloaded can’t be before ordered.';act('Truck saved',{[id]:{...l,silo:f.silo,mesh:f.silo===l.silo?l.mesh:all[f.silo].mesh,po:f.po.trim(),lb:num(f.lb),driver:f.driver.trim(),at,inAt:i}})},
- unload(f,id){const l=all[id],i=when(f.inAt)||Date.now();if(i<l.at-6e4)return'Unloaded can’t be before ordered.';act('Unloaded into '+all[l.silo]?.name,{[id]:{...l,lb:num(f.lb),po:f.po.trim(),driver:f.driver.trim(),inAt:i}})},
+ truck(f,id){const l=all[id],at=when(f.at,l.at)||l.at,i=when(f.inAt,l.inAt);if(i&&i<at)return'Unloaded can’t be before ordered.';act('Truck saved',{[id]:{...l,silo:f.silo,mesh:f.silo===l.silo?l.mesh:all[f.silo].mesh,po:f.po.trim(),lb:num(f.lb),driver:f.driver.trim(),tno:f.tno.trim(),trk:f.trk.trim(),at,inAt:i}})},
+ unload(f,id){const l=all[id],i=when(f.inAt)||Date.now();if(i<l.at-6e4)return'Unloaded can’t be before ordered.';act('Unloaded into '+all[l.silo]?.name,{[id]:{...l,lb:num(f.lb),po:f.po.trim(),driver:f.driver.trim(),tno:f.tno.trim(),trk:f.trk.trim(),inAt:i}})},
  siloEdit(f,id){const s=all[id]||{kind:'silo',order:Date.now(),baseLb:0,baseAt:Date.now()},v=num(f.lv),n={...s,name:f.name.trim()||'Silo',mesh:f.mesh};if(!id||Math.round(level({id,...s}))!==v){n.baseLb=v;n.baseAt=Date.now()}const ch={[id||uid()]:n};if(id)for(const l of way(id))if(l.mesh===s.mesh&&l.mesh!==f.mesh)ch[l.id]={...clean(l),mesh:f.mesh};act(n.name+' saved',ch)},
  wellEdit(f,id){const t=Math.round(num(f.total)),n=Math.round(num(f.now))||null;if(t&&n>t+1)return'The stage it’s on can’t be more than the total.';const w=all[id]||{kind:'well',order:Date.now()},st=id&&running(w),ch={[id||uid()]:{...w,name:f.name.trim()||'Well',total:t,now:n,plan:readPlan(f)}};if(st&&st.n!==n)ch[st.id]={...st,n};act('Well saved',ch)},
  start(f,id){const w=all[id],n=Math.round(num(f.n))||null;if(w.total&&n>w.total)return`${w.name} is set to ${w.total} stages. Change the total in Details first.`;act(`${w.name} ${lab(n)} started`,{[id]:{...w,now:n},[uid()]:{kind:'stage',well:id,n,start:when(f.start)||Date.now(),end:0,plan:readPlan(f)}})},
@@ -207,11 +238,11 @@ function saveSite(f,fresh){const names=siloNames[f.type];if(f.type==='Solaris2')
  const id=uid(),t=Date.now(),ch={['sites/'+id]:{...o,created:t}},p=`sites/${id}/items/`;names.forEach((name,k)=>ch[p+'silo-'+(k+1)]={kind:'silo',name,order:k+1,mesh:'',baseLb:0,baseAt:t});
  for(let i=1;i<=Math.min(24,Math.round(num(f.wells)));i++)ch[p+'well-'+i]={kind:'well',name:'Well '+i,order:i,total:0,now:null,plan:[]};
  Object.assign(box,ch);LS.set('swt-outbox',box);tab='silos';pick(id);itemsReady=true;flush();render();scrollTo(0,0);say('Site created. Tap a silo to set its mesh and level.')}
-function report(){const t=Date.now()-432e5,L=[site.name+' ('+site.type+'), '+new Date().toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),'','SILOS'];
+function report(){const t=Date.now()-432e5,L=[site.name+' ('+site.type+'), '+new Date().toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),''];const tt=totals();L.push(`TOTAL TRUCKS: ${tt.trucks} (${tt.inn} unloaded, ${tt.way} on the way)`,`TOTAL STAGES DONE: ${tt.done}${tt.all?' of '+tt.all:tt.sure?'':', counted since tracking started'}`,'','SILOS');
  for(const s of silos())L.push(`${s.name}, ${mesh(s.mesh)}: ${lb(level(s))} (${one(level(s)/site.truckLb)} of 8 trucks), ${way(s.id).length} on the way`);
  L.push('','WELLS');for(const w of wells()){const c=current(w);L.push(c?`${w.name}: ${c.n?'stage '+c.n:'stage number not known'}${w.total?' of '+w.total:', total not known'}, ${c.start?'started '+time(c.start):'not started'}`:`${w.name}: all ${w.total} stages done`);if(c?.start){const pl=plan(c.plan),pu=pumped(c.id);for(const m of new Set([...Object.keys(pl),...Object.keys(pu)]))L.push(`  ${mesh(m)}: ${lb(pu[m]||0)} pumped of ${lb(pl[m]||0)}`)}}
  const inn=load().filter(l=>l.inAt>t);L.push('','LAST 12 HOURS',`Trucks unloaded: ${inn.length}, ${lb(inn.reduce((a,l)=>a+(l.lb||site.truckLb),0))}`,`Stages: ${kind('stage').filter(s=>s.end>t).length} finished, ${lb(draw().filter(d=>d.at>t).reduce((a,d)=>a+d.lb,0))} pumped`);
- const w=way();if(w.length){L.push('','TRUCKS ON THE WAY');for(const l of w)L.push([all[l.silo]?.name,mesh(l.mesh),l.po&&'PO '+l.po,l.driver,'ordered '+time(l.at)].filter(Boolean).join(', '))}return L.join('\n')}
+ const w=way();if(w.length){L.push('','TRUCKS ON THE WAY');for(const l of w)L.push([all[l.silo]?.name,mesh(l.mesh),l.tno&&'ticket '+l.tno,l.po&&'PO '+l.po,l.trk&&'truck '+l.trk,l.driver,'ordered '+time(l.at)].filter(Boolean).join(', '))}return L.join('\n')}
 function fill(id){const c=current(all[id]),pl=plan(c.plan),pu=pumped(c.id);for(const m in pl){let need=Math.max(0,pl[m]-(pu[m]||0));const ss=silos().filter(s=>s.mesh===m).sort((a,b)=>level(b)-level(a));for(const s of ss){const v=Math.round(Math.min(need,level(s)));document.getElementById('f-s-'+s.id).value=comma(v);need-=v}
   if(need>1)say(`${lb(need)} of ${mesh(m)} isn’t in the silos by this count. Check your levels.`)}}
 
@@ -225,13 +256,17 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  else if(a==='addSilo')open('siloEdit');else if(a==='addWell')open('wellEdit');
  else if(a==='report'){const t=report();open('report');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied. Paste it into Teams or a text.'),()=>say('Couldn’t copy. Press and hold the text to copy it.'))}
  else if(a==='copySite'){const t=copyText();open('copySite');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied.'),()=>{$('#f-out').select();say('Couldn’t copy. Press and hold the text, then Select All and Copy.')})}
+
+ else if(a==='cam'){camFor=id||'';$('#cam').value='';$('#cam').click()}
+ else if(a==='zoom')$('#ph').classList.toggle('in');
+ else if(a==='dropPic'){if(picSure!==id){picSure=id;say('Tap Delete photo again to delete it for good.');return}picSure='';const l=all[id],p=l.pic;put({[ipath(id)]:{...clean(l),pic:''}});close();window.sandDb.deletePhoto(p).then(()=>say('Photo deleted'),()=>say('Taken off the truck, but it couldn’t be deleted online. Try again with signal.'))}
  else if(a==='account')window.sandDb.account();
- else if(a==='signOut'){if(Object.keys(box).length)say('Some entries haven’t saved yet. Wait for signal, then sign out.');else window.sandDb.signOut().catch(e=>say(e.message))}
+ else if(a==='signOut'){if(Object.keys(box).length)say('Some entries haven’t saved yet. Wait for signal, then sign out.');else window.sandDb.waiting().then(n=>n?say('A ticket photo hasn’t saved yet. Wait for signal, then sign out.'):window.sandDb.signOut()).catch(e=>say(e.message))}
  else if(sheets[a])open(a,id)});
 document.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),d=e.target.dataset.site,s=sheet;let err;
  if(d!=null)err=saveSite(f,d==='1');else err=save[s.name]?.(f,s.id);
  if(err)say(err);else{close();if(d==='1')$('#view form')?.remove(),render()}});
-$('#sheet').addEventListener('input',roomNote);$('#sheet').addEventListener('close',()=>{sheet=null;document.body.append($('#toast'))});
+$('#sheet').addEventListener('input',e=>{roomNote();if(tk){tk.hand[e.target.name]=1;tkNote()}});$('#cam').onchange=e=>{const f=e.target.files[0];if(f)snap(f,camFor)};$('#sheet').addEventListener('close',()=>{sheet=null;document.body.append($('#toast'))});
 $('#sheet').addEventListener('click',e=>{if(e.target===$('#sheet'))close()});
 $('#toast button').onclick=()=>{$('#toast').hidden=true;undo?.()};
 $('#q').oninput=e=>{q=e.target.value;shown=60;render()};

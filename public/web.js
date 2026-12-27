@@ -4,12 +4,13 @@
 const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const cols = {};
-let asking = false, me = get('swt-user'); // {account, name}: whose data this phone holds
-const forget = () => { for (const k of Object.keys(localStorage)) if (k.startsWith('swt-')) localStorage.removeItem(k); };
+let shelf = null, asking = false, me = get('swt-user'); // {account, name}: whose data this phone holds
+const forget = () => { shelf?.close(); shelf = null; try { indexedDB.deleteDatabase('sand'); } catch {} for (const k of Object.keys(localStorage)) if (k.startsWith('swt-')) localStorage.removeItem(k); };
 
 async function call(method, path, body) {
+  const raw = body instanceof Blob;
   let r;
-  try { r = await fetch('/api/' + path, { method, headers: { 'x-sand': me?.account || 'new', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) }); }
+  try { r = await fetch('/api/' + path, { method, headers: { 'x-sand': me?.account || 'new', ...(body ? { 'content-type': raw ? 'image/jpeg' : 'application/json' } : {}) }, body: raw ? body : body && JSON.stringify(body), signal: AbortSignal.timeout(raw ? 60000 : 15000) }); }
   catch { throw { code: 'unavailable', message: 'No connection. Try again when you have signal.' }; }
   const o = await r.json().catch(() => ({}));
   if (r.ok) return o;
@@ -100,7 +101,39 @@ function collection(name) {
 const pollAll = () => { if (!document.hidden && !asking) for (const c in cols) if (cols[c].used()) cols[c].poll(); };
 setInterval(pollAll, 15000); addEventListener('online', pollAll); document.addEventListener('visibilitychange', pollAll);
 
+// Ticket photos wait on the phone (IndexedDB) until they're saved online, so no signal at the pad doesn't lose one.
+const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function photos(mode, f) {
+  if (!shelf) { const r = indexedDB.open('sand', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); shelf = await wait(r); shelf.onversionchange = () => { shelf?.close(); shelf = null; }; }
+  return wait(f(shelf.transaction('photos', mode).objectStore('photos')));
+}
+let sending = false;
+async function sendPhotos() {
+  if (sending || !me || asking) return; sending = true;
+  try {
+    for (const id of await photos('readonly', s => s.getAllKeys())) {
+      const p = await photos('readonly', s => s.get(id)); if (!p || p.account !== me.account) continue;
+      await call('PUT', 'photo?id=' + id, new Blob([p.data], { type: 'image/jpeg' })); await photos('readwrite', s => s.delete(id));
+    }
+  } catch {} finally { sending = false; }
+}
+setInterval(sendPhotos, 20000); addEventListener('online', sendPhotos); setTimeout(sendPhotos, 1500);
+// Big enough to read small print, small enough to send from a pad
+async function shrink(file) {
+  let img; const url = URL.createObjectURL(file);
+  try { img = new Image(); img.src = url; await img.decode(); } catch { throw { message: 'That picture didn’t open. Try taking it again.' }; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
+  const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no({ message: 'That picture didn’t open. Try taking it again.' }), 'image/jpeg', .82));
+}
+
 window.sandDb = {
+  shrink,
+  readTicket: blob => call('POST', 'read', blob),
+  async savePhoto(id, blob) { const data = await blob.arrayBuffer(); await photos('readwrite', s => s.put({ account: me.account, data }, id)); sendPhotos(); },
+  async photoUrl(id) { const p = await photos('readonly', s => s.get(id)).catch(() => null); return p ? URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' })) : '/api/photo?id=' + id; },
+  async deletePhoto(id) { await photos('readwrite', s => s.delete(id)).catch(() => {}); await call('DELETE', 'photo?id=' + id); },
+  waiting: () => photos('readonly', s => s.count()).catch(() => 0),
   collection,
   doc(path) {
     const i = path.lastIndexOf('/'), col = path.slice(0, i), id = path.slice(i + 1), p = 'docs?p=' + encodeURIComponent(path);

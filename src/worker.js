@@ -99,6 +99,52 @@ async function changeKey(db, row, key) {
   return letIn(db, row.id, row.name, { code });
 }
 
+// Ticket photos live in a private bucket under the account's own id, so one account can't name another's.
+const PIC = /^[\w-]{8,80}$/, MAX_PIC = 3e6;
+async function jpeg(req) {
+  if (Number(req.headers.get('content-length')) > MAX_PIC) return null;
+  const b = new Uint8Array(await req.arrayBuffer());
+  return b.length > 100 && b.length <= MAX_PIC && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? b : null;
+}
+async function photo(req, env, me, id) {
+  if (!PIC.test(id)) return no('Bad photo.');
+  const key = me.account + '/' + id, m = req.method;
+  if (m === 'GET') {
+    const o = await env.PHOTOS.get(key);
+    return o ? new Response(o.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } }) : no('Photo not found.', 404);
+  }
+  if (m === 'DELETE') { await env.PHOTOS.delete(key); return json({ ok: true }); }
+  if (m !== 'PUT') return no('Not found.', 404);
+  if (await tooMany(env.DB, 'pic ' + me.account, 400, DAY)) return no('Too many photos today. They stay on this phone and save tomorrow.', 429);
+  const b = await jpeg(req); if (!b) return no('That photo can’t be saved.');
+  await env.PHOTOS.put(key, b, { httpMetadata: { contentType: 'image/jpeg' } });
+  return json({ ok: true });
+}
+
+const READERS = ['@cf/mistralai/mistral-small-3.1-24b-instruct', '@cf/google/gemma-4-26b-a4b-it'];
+const ASK = `This photo should be a frac sand delivery ticket (bill of lading or scale ticket). Copy these from it, exactly as printed, and answer with only a JSON object:
+{"is_ticket": true or false, "ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number, not the trailer", "driver": "driver's name", "mesh": "sand size such as 100 mesh or 40/70", "net": net weight as a number, "net_unit": "lb" or "ton"}
+Use null for anything not printed or not readable. Never guess. The net weight is gross minus tare.`;
+function tidy(x) { // what a reader sends back is only ever short text and one sensible weight
+  let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
+  if (!o || typeof o !== 'object') return null;
+  const t = v => v == null || /^(null|none|n\/a|unknown)$/i.test(String(v).trim()) ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, 40);
+  let n = parseFloat(String(o.net ?? '').replace(/[^0-9.]/g, '')); if (n > 0 && n < 200) n *= 2000; // printed in tons
+  return { isTicket: o.is_ticket !== false, ticket: t(o.ticket), po: t(o.po), truck: t(o.truck), driver: t(o.driver), mesh: t(o.mesh), lb: n >= 1000 && n <= 200000 ? Math.round(n) : 0 };
+}
+async function readTicket(req, env, me) {
+  if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the tickets it can read today. Type the numbers in; the photo still saves.', 429);
+  const b = await jpeg(req); if (!b) return no('That photo can’t be read.');
+  let s = ''; for (let i = 0; i < b.length; i += 8190) s += btoa(String.fromCharCode(...b.subarray(i, i + 8190)));
+  for (const model of READERS) {
+    try {
+      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+      const o = tidy(r.response ?? r.choices?.[0]?.message?.content); if (o) return json(o);
+    } catch (e) { console.error(model, e); }
+  }
+  return no('Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
+}
+
 const PATH = /^(sites|sites\/[\w-]{1,80}\/items)\/[\w-]{1,80}$/, COL = /^(sites|sites\/[\w-]{1,80}\/items)$/, PAGE = 1000;
 
 async function api(req, env) {
@@ -110,7 +156,7 @@ async function api(req, env) {
   if (m === 'POST' && ['create', 'sign-in', 'reset'].includes(at)) return accounts(at, req, env);
   const me = await current(req, env);
   // The page also says whose data it holds, so one person's unsaved edits never land in another's account.
-  if (!me || (at === 'docs' && as !== me.account)) return no('Sign in.', 401);
+  if (!me || ((at === 'docs' || (m !== 'GET' && (at === 'photo' || at === 'read'))) && as !== me.account)) return no('Sign in.', 401);
   if (at === 'me' && m === 'GET') return json({ account: me.account, name: me.name }, 200, me.renew);
   if (at === 'sign-out' && m === 'POST') {
     await db.prepare('DELETE FROM logins WHERE id = ?').bind(me.login).run();
@@ -121,9 +167,12 @@ async function api(req, env) {
     const b = await req.json().catch(() => null) || {};
     if (!same(await sha(me.salt + String(b.old)), me.hash)) return no('That isn’t your current password.', 403);
     if (at === 'password') return KEY.test(b.key) ? changeKey(db, { id: me.account, name: me.name }, b.key) : no('Something went wrong. Try again.');
+    for (let l; (l = await env.PHOTOS.list({ prefix: me.account + '/', limit: 1000 })).objects.length;) await env.PHOTOS.delete(l.objects.map(o => o.key));
     await db.batch(['DELETE FROM docs WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
+  if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '');
+  if (at === 'read' && m === 'POST') return readTicket(req, env, me);
   if (at !== 'docs') return no('Not found.', 404);
   if (m === 'GET') { // everything in a collection that changed after `since`; a deleted document comes back as null
     const col = url.searchParams.get('c') || '', since = Number(url.searchParams.get('since')) || 0;

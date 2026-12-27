@@ -3,7 +3,13 @@ import glob, json, os, pathlib, re, shutil, subprocess, tempfile, time, urllib.r
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[1]; U = 'http://localhost:8799'; PW = 'only-for-this-test-123'; K = 'ab' * 32
 tmp = tempfile.mkdtemp()
-srv = subprocess.Popen(['npx', 'wrangler', 'dev', '--local', '--port', '8799', '--persist-to', tmp], cwd=ROOT,
+cfg = json.loads(re.sub(r'^\s*//.*$', '', (ROOT / 'wrangler.jsonc').read_text(), flags=re.M)); cfg.pop('ai'); cfg.pop('routes'); cfg['main'] = 'test-worker.js'; cfg['services'] = []
+(ROOT / 'test-worker.js').write_text('''import app from './src/worker.js';
+const AI = { async run(m, q) { const u = q.messages[0].content[1].image_url.url; if (!u.startsWith('data:image/jpeg;base64,')) throw 1; if (globalThis.down) throw new Error('down');
+  return { response: '```json\\n{"is_ticket":true,"ticket":"00718264","po":"PO-44719-B","truck":"T-318","driver":"Miguel Ortega","mesh":"100 MESH","net":"24.22","net_unit":"ton"}\\n```' }; } };
+export default { fetch(r, e) { if (r.url.endsWith('/api/test-down')) { globalThis.down = !globalThis.down; return new Response('ok'); } return app.fetch(r, { ...e, AI }); } };''')
+(ROOT / 'test-wrangler.json').write_text(json.dumps(cfg))
+srv = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', 'test-wrangler.json', '--local', '--port', '8799', '--persist-to', tmp], cwd=ROOT,
                        stdout=open(tmp + '/log', 'w'), stderr=subprocess.STDOUT, start_new_session=True, env={**os.environ, 'WRANGLER_SEND_METRICS': 'false', 'CI': '1'})
 def req(m, p, body=None, **h):
     try: r = urllib.request.urlopen(urllib.request.Request(U + p, method=m, data=body, headers=h)); return r.status, r.read().decode(), r.headers
@@ -67,11 +73,27 @@ try:
         assert req('GET', '/api/docs?c=sites', **H)[0] == 200
         for bad in ['sessions/x', 'sites/a/other/b', 'sites', 'sites/a/items/../x']: assert req('PUT', '/api/docs?p=' + bad, b'{}', **H)[0] == 400, bad
         assert req('PUT', '/api/docs?p=sites/a', b'[1]', **H)[0] == 400
+        # a ticket photo: read, matched to the first truck on the way, checked, saved, found again
+        T = ROOT / 'test/tickets/ticket-a.jpg'; g.click('nav [data-id=silos]'); before = g.inner_text('#tot'); assert '4' in before and 'total trucks' in before, before
+        def shoot(sel='#view [data-a=cam]'):
+            with g.expect_file_chooser() as fc: g.click(sel)
+            fc.value.set_files(T)
+        shoot(); g.wait_for_selector('text=Check these against'); assert (g.input_value('#f-lb'), g.input_value('#f-tno'), g.input_value('#f-po'), g.input_value('#f-trk'), g.input_value('#f-driver')) == ('48,440', '00718264', 'PO-44719-B', 'T-318', 'Miguel Ortega')
+        assert 'first truck on the way to A1' in g.inner_text('#tk-note'); g.wait_for_timeout(200); g.screenshot(path=tmp + '/ticket.png'); g.click('#sheet form>.go'); until(g, "localStorage['swt-outbox']==='{}'"); assert '1 unloaded, 3 coming' in g.inner_text('#tot'), g.inner_text('#tot')
+        until(g, "sandDb.waiting().then(n=>n===0)"); g.click('nav [data-id=trucks]'); g.fill('#q', '718264'); assert g.locator('#view .list li').count() == 1; g.screenshot(path=tmp + '/trucks.png')
+        g.click('#view .open'); g.click('[data-a=photo]'); until(g, "document.querySelector('#ph')?.naturalWidth>0"); g.screenshot(path=tmp + '/photo.png'); pid = g.evaluate("document.querySelector('#ph').src").split('id=')[1]; g.click('[data-a=close]'); g.fill('#q', '')
+        # the same ticket twice is questioned; no signal and no reader both still keep the photo
+        g.click('nav [data-id=silos]'); shoot(); g.wait_for_selector('text=Check these against'); g.click('#sheet form>.go'); g.wait_for_selector('text=is already saved'); g.click('[data-a=close]')
+        req('GET', '/api/test-down'); shoot(); g.wait_for_selector('text=read this one'); g.click('[data-a=close]'); req('GET', '/api/test-down')
+        c.set_offline(True); shoot(); g.wait_for_selector('text=No signal to read it'); g.fill('#f-tno', 'OFFLINE-1'); g.fill('#f-lb', '47,000'); g.click('#sheet form>.go'); g.wait_for_timeout(300); assert g.evaluate('sandDb.waiting()') == 1
+        c.set_offline(False); g.evaluate("dispatchEvent(new Event('online'))"); until(g, "localStorage['swt-outbox']==='{}'", 40000); until(g, "sandDb.waiting().then(n=>n===0)", 30000)
+        assert req('GET', '/api/photo?id=' + pid)[0] == 401 and req('PUT', '/api/photo?id=abcdefgh1', b'not a jpeg' * 30, **{**H, 'content-type': 'image/jpeg'})[0] == 400
         # another person: their own empty app, can't take the name, can't see or touch the first one's data
         c3, g3 = phone(); create(g3, 'DRIVER.ONE'); g3.wait_for_selector('text=is taken'); create(g3, 'driver.two'); saved(g3); g3.click('#signin .go'); g3.wait_for_selector('#view form'); assert 'Moved' not in g3.content()
         k3 = next(k for k in c3.cookies() if 'sand' in k['name']); id3 = g3.evaluate("JSON.parse(localStorage['swt-user']).account"); H3 = {**J, 'x-sand': id3, 'cookie': f"{k3['name']}={k3['value']}"}
         for col in ['sites', 'sites/moved1/items']: assert json.loads(req('GET', '/api/docs?c=' + col, **H3)[1])['docs'] == []
         assert req('PUT', '/api/docs?p=sites/moved1', b'{"name":"theirs"}', **H3)[0] == 200 and json.loads(req('GET', '/api/docs?c=sites', **H)[1])['docs'][0]['data']['name'] == 'Moved Pad'
+        assert req('GET', '/api/photo?id=' + pid, **H3)[0] == 404
         assert req('GET', '/api/docs?c=sites', **{**H3, 'x-sand': H['x-sand']})[0] == 401, 'one account’s page with another’s sign-in'
         # deleting an account takes its data and sign-in with it, and only its own
         g3.reload(); g3.wait_for_selector('.silos, #view section'); g3.evaluate('sandDb.account()'); g3.click('[data-to=delete]'); g3.fill('#a-pw', 'not it at all'); g3.click('#signin .go'); g3.wait_for_selector('text=isn’t your current')
@@ -83,7 +105,7 @@ try:
         g4.click('#signin .go'); g4.wait_for_selector('.silos button'); assert req('GET', '/api/docs?c=sites', **H)[0] == 401
         # the first phone is asked to sign in again and keeps its unsaved edit
         g.click('nav [data-id=silos]'); g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_selector('#signin h1:has-text("Sign in")'); login(g, 'brand new pass'); g.wait_for_selector('#signin', state='detached'); until(g, "localStorage['swt-outbox']==='{}'", 40000)
-        g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#sub').textContent.includes('5 on the way')")
+        g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#sub').textContent.includes('3 on the way')")
         g.click('nav [data-id=site]'); g.click('[data-a=account]'); g.wait_for_selector('text=Signed in as driver.one'); g.screenshot(path=tmp + '/account.png'); g.click('[data-to=password]'); g.fill('#a-pw', 'brand new pass'); g.fill('#a-new', PW); g.click('#signin .go'); saved(g); g.click('#signin .go'); g.wait_for_selector('#signin', state='detached')
         ck = next(k for k in c.cookies() if 'sand' in k['name']); H['cookie'] = f"{ck['name']}={ck['value']}"; assert req('GET', '/api/docs?c=sites', **H)[0] == 200
         # signing out ends the session itself and clears the phone
@@ -94,4 +116,6 @@ try:
     assert req('POST', '/api/create', json.dumps({'name': 'no spaces please', 'key': K}).encode(), **J)[0] == 400
     print('web ok, pictures in', tmp)
 except Exception: print(open(tmp + '/log').read()[-1500:]); raise
-finally: os.killpg(srv.pid, 15)
+finally:
+    os.killpg(srv.pid, 15)
+    for f in ('test-worker.js', 'test-wrangler.json'): (ROOT / f).unlink(missing_ok=True)
