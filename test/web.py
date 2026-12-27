@@ -253,7 +253,7 @@ try:
         ck = next(k for k in c.cookies() if 'sand' in k['name']); H['cookie'] = f"{ck['name']}={ck['value']}"; assert req('GET', '/api/docs?c=sites', **H)[0] == 200
         # the Ask helper: signed in and on the pad only, what the AI sends is tidied, and 100 a day for the whole site
         askq = lambda q, hh=None, **k: req('POST', '/api/ask', json.dumps({'site': 'moved1', 'q': q, 'facts': 'Silo A1: 5 lb', 'silos': 'A1', **k}).encode(), **{**(hh or H), 'content-type': 'application/json'})
-        g.click('nav [data-id=silos]'); g.click('#ask'); g.fill('#f-ask', 'how do i end one'); g.press('#f-ask', 'Enter'); g.wait_for_selector('.an:has-text("Finish it from the Wells page")'); g.click('.hd [data-a=close]')
+        g.click('nav [data-id=silos]'); g.click('#ask'); g.fill('#f-ask', 'how do i end one'); g.press('#f-ask', 'Enter'); g.wait_for_selector('.an:has-text("End it from the Wells page")'); g.click('.hd [data-a=close]')
         s, t, _ = askq('hi'); assert s == 200 and json.loads(t) == {'about': 'how', 'sand': '', 'silo': '', 'well': '', 'find': '', 'how': 'finish', 'answer': ''}, t
         assert askq('hi', {'x-sand': H['x-sand']})[0] == 401 and askq('hi', site='shr_nope')[0] == 403 and askq(' ')[0] == 400 and askq('x', facts='y' * 13000)[0] == 400 and askq('weird')[0] == 503 and req('GET', '/api/ask', **H)[0] == 404
         cs = [askq('hi')[0] for _ in range(100)]; assert cs[0] == 200 and cs[-1] == 429 and cs.count(200) in (96, 97), cs.count(200)
