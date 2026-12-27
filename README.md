@@ -11,14 +11,15 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 
 - `public/`: the app. `index.html` is all of it, `web.js` does sign-in and saving, `sw.js` opens it with no signal.
 - `src/worker.js`: the Cloudflare Worker behind it: one password, sessions, and the saved data (a D1 database).
-- `wrangler.jsonc`: the Cloudflare setup. Pushing to `main` puts it live at sandtracker.bid once the repo is connected.
+- `wrangler.jsonc`: the Cloudflare setup.
 - `test/app.py` tests the app; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
 - `claude-copy.py`: makes the version that runs inside Claude.
 
-## Setting it up
+## Where it runs
 
-1. Cloudflare: Workers & Pages, Create application, GitHub, pick this repo. Name `sand-tracker`, deploy command `npx wrangler deploy`. The database is made on the first deploy.
-2. In the Worker's Settings, under Variables and Secrets, add a **Secret** named `APP_PASSWORD`, 12 characters or more. The site stays locked until it's there. Changing it signs every device out.
+Live at https://sandtracker.bid: the Cloudflare Worker `sand-tracker` with the database `sand-tracker-db`. Pushing here doesn't update it by itself yet; deploy with `npx wrangler deploy`, or connect this repo to the Worker in Cloudflare (Settings, Build).
+
+The password is the Worker's **Secret** `APP_PASSWORD` (Settings, Variables and Secrets), 12 characters or more. The site stays locked without it. Changing it signs every device out.
 
 ## How it saves
 
