@@ -8,6 +8,7 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - **Tickets:** take a picture of the sand ticket and it fills in the weight, ticket, PO, truck number and driver for you to check. The photo is saved with the truck and can be found by any of those, the silo or the date.
 - **From a screenshot:** reads silo weights and truck orders off a screenshot of another silo or trucking system. Silos are matched by name. Each truck is matched to one that's already here, fills in one that was ordered without details, or is added as new. Everything is checked before it saves, and the screenshot isn't kept.
 - **Totals:** total trucks and total stages done, on every page.
+- **Stage post:** after a stage ends, makes the update ready to send or copy: stage, start and end, each silo out of 8, trucks at location, and trucks on the way by sand. Trucks can be marked at location. Stage numbers can count the whole pad or each well.
 - **Shift report:** one tap copies silo levels, well stages and the last 12 hours as text.
 
 ## Files
@@ -15,7 +16,7 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - `public/`: the app. `index.html` is all of it, `web.js` does sign-in and saving, `sw.js` opens it with no signal.
 - `src/worker.js`: the Cloudflare Worker behind it: accounts, sign-ins, and the saved data (a D1 database).
 - `wrangler.jsonc`: the Cloudflare setup.
-- `test/app.py` tests the app; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
+- `test/app.py` and `test/post.py` test the app; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
 - `claude-copy.py`: makes the version that runs inside Claude.
 
 ## Where it runs
