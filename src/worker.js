@@ -149,8 +149,8 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
 // The picture isn't kept.
 const ASK_SCREEN = `This is a screenshot or photo of a screen from a frac sand app. It may show silos with the weight of sand in each, a list of truck orders or loads, or both. Copy what is shown, exactly as printed, and answer with only a JSON object:
 {"silos": [{"name": "the silo's name or number", "weight": the weight of sand in it now as a number, "unit": "lb" or "ton"}],
-"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown"}]}
-Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Leave out any order field that isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. Never guess or work anything out.`;
+"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "PO number", "truck": "truck, tractor or unit number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown"}]}
+Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Read every line and column of each load, and fill in every field that is printed for it, the PO and truck included; leave out only what isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. Never guess or work anything out.`;
 function tidyScreen(x) {
   let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
   if (!o || typeof o !== 'object' || (!Array.isArray(o.silos) && !Array.isArray(o.orders))) return null;
@@ -158,9 +158,10 @@ function tidyScreen(x) {
   const w = (v, unit) => { const raw = String(v ?? '').replace(/,/g, ''); return /^\s*\d/.test(raw) ? Math.round(parseFloat(raw) * (/^t/i.test(String(unit || '')) ? 2000 : 1)) : null; };
   const silos = (o.silos || []).slice(0, 24).map(s => ({ name: t(s?.name, 30), lb: w(s?.weight, s?.unit) })).filter(s => s.name).map(s => ({ ...s, lb: s.lb !== null && s.lb <= 1e6 ? s.lb : null }));
   const orders = (o.orders || []).slice(0, 40).map(r => { let lb = w(r?.weight, r?.unit) || 0; if (lb > 0 && lb < 200) lb *= 2000; // tons with the unit missed
-    return { ord: t(r?.order), tno: t(r?.ticket), po: t(r?.po), trk: t(r?.truck), driver: t(r?.driver), silo: t(r?.silo, 30), sand: t(r?.sand, 30), status: t(r?.status, 30), lb: lb >= 1000 && lb <= 200000 ? lb : 0 }; })
+    const tno = t(r?.ticket).replace(/^#\s*/, ''), ord = t(r?.order).replace(/^#\s*/, '');
+    return { ord: ord === tno ? '' : ord, tno, po: t(r?.po), trk: t(r?.truck), driver: t(r?.driver), silo: t(r?.silo, 30), sand: t(r?.sand, 30), status: t(r?.status, 30), lb: lb >= 1000 && lb <= 200000 ? lb : 0 }; })
     .filter(r => r.ord || r.tno || r.po || r.trk || r.driver || r.silo);
-  return { silos, orders };
+  return { silos: orders.length ? silos.filter(s => s.lb !== null) : silos, orders }; // a silo named only as where a truck is going isn't a reading
 }
 async function readPicture(req, env, me, screen) {
   if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the pictures it can read today. Type the numbers in.', 429);
