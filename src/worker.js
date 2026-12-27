@@ -159,14 +159,14 @@ async function readTicket(req, env, me) {
 }
 
 // A pad belongs to the account that made it. For everyone invited it's a site named by their share's id (shr_...),
-// and this turns that name into whose data it is and what they may do with it: operators look, coordinators also change
+// and this turns that name into whose data it is and what they may do with it: operators and techs look, coordinators also change
 // what's on the pad, and management also invites and removes people.
-const LOOK = 'You can see this pad but not change it.', ROLES = ['operator', 'coordinator', 'management'] /* lowest first */, WEEK = 7 * DAY, MAX_PEOPLE = 100;
+const LOOK = 'You can see this pad but not change it.', RANK = { operator: 0, solaris: 0, sandmax: 0, coordinator: 1, management: 2 }, ROLES = Object.keys(RANK) /* 0 can only look */, WEEK = 7 * DAY, MAX_PEOPLE = 100;
 async function where(db, me, sid) {
   if (!String(sid).startsWith('shr_')) return { owner: me.account, site: sid, mine: true, edit: true, manage: true };
   const s = await db.prepare(`SELECT s.owner, s.site, s.role, json_extract(d.body, '$.type') AS type FROM shares s LEFT JOIN docs d ON d.account = s.owner AND d.path = 'sites/' || s.site
     WHERE s.id = ? AND s.account = ?`).bind(sid, me.account).first();
-  return s && { owner: s.owner, site: s.site, mine: false, edit: s.role === 'management' || (s.role === 'coordinator' && s.type !== 'Crew'), manage: s.role === 'management' };
+  return s && { owner: s.owner, site: s.site, mine: false, edit: RANK[s.role] === 2 || (RANK[s.role] === 1 && s.type !== 'Crew'), manage: s.role === 'management' };
 }
 const shared = async (db, me) => (await db.prepare(`SELECT s.id, s.role, COALESCE(NULLIF(json_extract(p.body, '$.name'), ''), a.name) AS by, d.body, d.rev FROM shares s JOIN accounts a ON a.id = s.owner LEFT JOIN profiles p ON p.account = a.id
   JOIN docs d ON d.account = s.owner AND d.path = 'sites/' || s.site WHERE s.account = ? AND d.body IS NOT NULL`).bind(me.account).all())
@@ -181,7 +181,7 @@ async function people(at, req, env, me, url) {
     const i = await invite(db, b.token); if (!i) return no(OLD, 404);
     if (i.owner === me.account) return no('This is your own pad. Send the link to someone else.');
     const had = await db.prepare('SELECT id, role FROM shares WHERE owner = ? AND site = ? AND account = ?').bind(i.owner, i.site, me.account).first();
-    if (had && ROLES.indexOf(had.role) >= ROLES.indexOf(i.role)) return json({ site: had.id, pad: i.pad, role: had.role, board: !!i.board });
+    if (had && (had.role === i.role || RANK[had.role] > RANK[i.role])) return json({ site: had.id, pad: i.pad, role: had.role, board: !!i.board });
     if (!had && (await db.prepare('SELECT COUNT(*) AS n FROM shares WHERE owner = ? AND site = ?').bind(i.owner, i.site).first()).n >= MAX_PEOPLE) return no('This pad has as many people as it can hold.', 403);
     // counted and checked in one step, so a one-person link can't let two in
     if (!(await db.prepare('UPDATE invites SET uses = uses + 1 WHERE id = ? AND ends > ? AND uses < most RETURNING id').bind(i.id, now).first())) return no(OLD, 404);
@@ -198,7 +198,7 @@ async function people(at, req, env, me, url) {
   if (at === 'invite') {
     if (!ROLES.includes(b.role)) return no('Pick a role.');
     if (await tooMany(db, 'invite ' + me.account, 60, DAY)) return no('That’s all the invites for today. Try again tomorrow.', 429);
-    const token = rand(16), most = b.role === 'operator' ? 50 : 1;
+    const token = rand(16), most = RANK[b.role] ? 1 : 50;
     await db.batch([db.prepare('DELETE FROM invites WHERE ends < ?').bind(now),
       db.prepare('INSERT INTO invites (id, owner, site, role, ends, most) VALUES (?, ?, ?, ?, ?, ?)').bind(await sha(token), owner, site, b.role, now + WEEK, most)]);
     return json({ token, ends: now + WEEK, most });
@@ -216,7 +216,7 @@ async function people(at, req, env, me, url) {
   return json({ madeBy: show(o), people: p.results.map(x => ({ id: x.id, role: x.role, you: x.account === me.account, ...show(x) })), links: w.manage ? l.results : [] });
 }
 // What someone says about themselves. People on the same pad see the name, job, shift and phone.
-const JOBS = ['', 'operator', 'coordinator', 'management'], profileOf = async (db, id) => { const r = await db.prepare('SELECT body FROM profiles WHERE account = ?').bind(id).first(); return r ? JSON.parse(r.body) : {}; };
+const JOBS = ['', ...ROLES], profileOf = async (db, id) => { const r = await db.prepare('SELECT body FROM profiles WHERE account = ?').bind(id).first(); return r ? JSON.parse(r.body) : {}; };
 const tidyProfile = b => { const t = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n), one = (v, of) => of.includes(v) ? v : ''; // short text only
   return { name: t(b.name, 60), job: one(b.job, JOBS), shift: one(b.shift, ['', 'days', 'nights']), phone: t(b.phone, 24).replace(/[^0-9+()\-. x]/g, ''), opens: one(b.opens, ['silos', 'wells', 'trucks', 'days']) || 'silos' }; };
 // One document saved for whoever owns the pad, with the next number in their list of changes

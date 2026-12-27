@@ -31,7 +31,7 @@ Anyone can make an account on the site with a username and password, and sees on
 
 ## People on a pad
 
-Whoever makes a pad can invite people with a link (`/#join=<secret>`, good for a week). Operators can see everything on it, coordinators can also change it, and management can also invite, change roles and remove people. Operator links work for up to 50 people, the others for one. The server checks the role on every request (`where` in `src/worker.js`); the app only hides what it would refuse.
+Whoever makes a pad can invite people with a link (`/#join=<secret>`, good for a week). Operators, Solaris techs and Sandmax techs can see everything on it, coordinators can also change it, and management can also invite, change roles and remove people. Those links work for up to 50 people, coordinator and management links for one. The server checks the role on every request (`where` in `src/worker.js`); the app only hides what it would refuse.
 
 A shared pad shows up for the person as a site named by their share's id (`shr_...`). Profiles (name, job, shift, phone) are shown to people on the same pad.
 
