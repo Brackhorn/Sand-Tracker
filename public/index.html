@@ -1,14 +1,20 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Silo and well tracker</title>
 <meta name="claude:search" content="A phone tracker for frac sand coordinating. Silos are drawn filling with sand, with trucks ordered, on the way and unloaded, 8 trucks to a silo. Each well shows its current stage, stages left, sand pumped against plan by mesh, and start and end times. Includes a truck log and a copyable shift report. Also: silo tracker, well tracker, sand log.">
+<!--web-->
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sand Tracker">
+<meta name="theme-color" content="#e6bd7c" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#4b3820" media="(prefers-color-scheme:dark)">
+<style>#signin{position:fixed;inset:0;z-index:20;background:var(--head);display:grid;place-items:center;padding:24px;overflow:auto}#signin form{display:grid;gap:16px;width:100%;max-width:360px}#signin h1{font-size:44px}#signin p:empty{display:none}</style>
+<!--/web-->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1d1a18);--ink:light-dark(#211c18,#f6efe6);--dim:light-dark(#6a5f55,#b8aa9b);--line:light-dark(#ddd5cb,#3d3732);--soft:light-dark(#f4efe8,#292522);--head:light-dark(#e6bd7c,#4b3820);--sand:light-dark(#d79c45,#d9a557);--steel:light-dark(#d5d9da,#454848);--go:light-dark(#c43c09,#ff7a45);--goink:light-dark(#fff,#1d1a18)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:96px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px));-webkit-text-size-adjust:100%}
 h1,h2,h3,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
 h2{font-size:26px}h3{font-size:22px}p{margin:0}.dim{color:var(--dim)}.sm{font-size:14px}.warn{color:var(--go);font-weight:600}
 button,input,select{font:inherit;color:inherit}
@@ -20,7 +26,7 @@ button.go{background:var(--go);color:var(--goink)}button.txt{background:none;col
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
 <style>
-header{background:var(--head);padding:16px 0 14px}header h1{font-size:34px}
+header{background:var(--head);padding:calc(16px + env(safe-area-inset-top,0px)) 0 14px}header h1{font-size:34px}
 #note{background:var(--soft);padding:10px 0;font-size:14px}
 section{padding:22px 0;border-bottom:1px solid var(--line)}section:last-child{border:0}
 .silos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.silos.three{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:20px}
@@ -39,12 +45,13 @@ section{padding:22px 0;border-bottom:1px solid var(--line)}section:last-child{bo
 nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:3}
 nav .wrap{display:grid;grid-template-columns:repeat(4,1fr);padding:0 8px}nav button{background:none;border-radius:0;min-height:58px;padding:0;color:var(--dim)}nav button[aria-current=true]{color:var(--ink);box-shadow:inset 0 4px var(--go)}
 dialog{border:0;padding:0;width:100%;max-width:560px;max-height:90dvh;margin:auto auto 0;background:var(--bg);color:var(--ink);border-radius:16px 16px 0 0;overflow:auto;overscroll-behavior:contain}dialog::backdrop{background:#0009}
-#sheet form{padding:18px 16px 24px;display:grid;gap:14px}
+#sheet form{padding:18px 16px calc(24px + env(safe-area-inset-bottom,0px));display:grid;gap:14px}
 label{display:grid;gap:4px;font-weight:600;font-size:15px}label small{font-weight:400;font-size:14px;color:var(--dim)}
+textarea{width:100%;min-height:150px;border:1px solid var(--dim);border-radius:8px;background:var(--bg);color:inherit;padding:8px 10px;font:14px/1.4 ui-monospace,monospace}
 input,select{width:100%;min-height:46px;border:1px solid var(--dim);border-radius:8px;background:var(--bg);padding:8px 10px;font-size:16px;font-weight:500}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .step{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:8px}.step input{text-align:center;font-size:22px;font-weight:600}.step button{font-size:24px;padding:0}
-#toast{position:fixed;z-index:9;inset:auto 16px 76px;max-width:520px;margin:auto;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between;border:0;width:auto}#toast button{background:none;text-decoration:underline}
+#toast{position:fixed;z-index:9;inset:auto 16px calc(76px + env(safe-area-inset-bottom,0px));max-width:520px;margin:auto;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between;border:0;width:auto}#toast button{background:none;text-decoration:underline}
 @media(min-width:700px){.tank{height:280px;max-width:150px}.three .tank{height:220px}}
 </style>
 <header><div class="wrap"><h1 id="title">Silo and well tracker</h1><p id="sub" class="sm">Loading your site…</p></div></header>
@@ -56,6 +63,7 @@ input,select{width:100%;min-height:46px;border:1px solid var(--dim);border-radiu
 <nav hidden aria-label="Sections"><div class="wrap"></div></nav>
 <dialog id="sheet"></dialog>
 <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
+<!--web--><script src="/web.js"></script><!--/web-->
 <script>
 {
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -131,7 +139,8 @@ function vSite(){const o=Object.entries(S()).sort((a,b)=>b[1].created-a[1].creat
  return`<section><h2>${esc(site.name)}</h2><p class="dim">${esc(site.type)}. ${lb(site.truckLb)} counts as one truck. Mesh: ${esc(site.meshes.join(', '))}.</p><div class="acts"><button data-a="siteEdit">Edit site</button><button data-a="report">Copy shift report</button></div></section>
  <section><div class="row sp"><h2>Silos</h2><button class="txt" data-a="addSilo">Add silo</button></div><ul class="list">${silos().map(s=>`<li><button class="open" data-a="siloEdit" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span>${esc(mesh(s.mesh))}</span></button></li>`).join('')}</ul></section>
  <section><div class="row sp"><h2>Wells</h2><button class="txt" data-a="addWell">Add well</button></div><ul class="list">${wells().map(w=>`<li><button class="open" data-a="wellEdit" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><span>${w.total?w.total+' stages':'Total stages not known'}</span></button></li>`).join('')}</ul></section>
- <section><div class="row sp"><h2>Sites</h2><button class="txt" data-a="newSite">New site</button></div><ul class="list">${o.map(([id,s])=>`<li><div style="flex:1"><b>${esc(s.name)}</b><div class="sm dim">${esc(s.type)}</div></div>${id===sid?'<span class="dim">Open now</span>':`<button data-a="switch" data-id="${esc(id)}">Open</button>`}</li>`).join('')}</ul></section>`}
+ <section><div class="row sp"><h2>Sites</h2><button class="txt" data-a="newSite">New site</button></div><ul class="list">${o.map(([id,s])=>`<li><div style="flex:1"><b>${esc(s.name)}</b><div class="sm dim">${esc(s.type)}</div></div>${id===sid?'<span class="dim">Open now</span>':`<button data-a="switch" data-id="${esc(id)}">Open</button>`}</li>`).join('')}</ul></section>
+ <section><h2>Move or back up</h2><p class="dim">Copies this site with its silos, wells and trucks as text you can keep or bring into the app somewhere else.</p><div class="acts"><button data-a="copySite">Copy this site</button><button data-a="bring">Bring in a site</button></div>${window.sandDb?.signOut?'<div class="acts"><button data-a="signOut">Sign out</button></div>':''}</section>`}
 const tabs={silos:['Silos',vSilos],wells:['Wells',vWells],trucks:['Trucks',vTrucks],site:['Site',vSite]};
 function render(){all=Object.fromEntries(Object.entries(I()).map(([id,v])=>[id,{...v,id}]));site=S()[sid]||null;note();
  $('nav').hidden=!site;$('#find').hidden=!site||tab!=='trucks';
@@ -147,7 +156,7 @@ const Sel=(id,t,v,o,h='')=>`<label for="f-${id}">${t}${h?`<small>${h}</small>`:'
 const meshOpts=v=>[['','Not set'],...[...new Set([...site.meshes,...(v?[v]:[])])].map(m=>[m,m])];
 const wrap=(t,body,go,extra='')=>`<form novalidate><div class="row sp"><h2>${t}</h2><button type="button" class="txt" data-a="close">Close</button></div>${body}${go?`<button class="go">${go}</button>`:''}${extra}</form>`;
 const comma=n=>n?Math.round(n).toLocaleString('en-US'):'';
-function siteForm(s,fresh){return`<form novalidate style="display:grid;gap:16px" data-site="${fresh?1:0}"><div class="row sp"><h2>${fresh?'New site':'Edit site'}</h2>${Object.keys(S()).length?'<button type="button" class="txt" data-a="close">Close</button>':''}</div>${F('name','Site or pad name',s.name,'','placeholder="Pad name"')}${Sel('type','Silo setup',s.type,fresh?[['Sandmax','Sandmax, A1 to B2'],['Solaris','Solaris, silos 1 to 6'],['Solaris2','Solaris, silos 7 to 12']]:[['Sandmax','Sandmax'],['Solaris','Solaris']])}${fresh?F('wells','How many wells',4,'',N):''}${F('truckLb','Pounds of sand in one truck',comma(s.truckLb),'Used until you enter a truck’s real weight',N)}${F('meshes','Sand types on site',s.meshes.join(', '),'Separate with commas')}<button class="go">${fresh?'Create site':'Save site'}</button></form>`}
+function siteForm(s,fresh){return`<form novalidate style="display:grid;gap:16px" data-site="${fresh?1:0}"><div class="row sp"><h2>${fresh?'New site':'Edit site'}</h2>${Object.keys(S()).length?'<button type="button" class="txt" data-a="close">Close</button>':''}</div>${F('name','Site or pad name',s.name,'','placeholder="Pad name"')}${Sel('type','Silo setup',s.type,fresh?[['Sandmax','Sandmax, A1 to B2'],['Solaris','Solaris, silos 1 to 6'],['Solaris2','Solaris, silos 7 to 12']]:[['Sandmax','Sandmax'],['Solaris','Solaris']])}${fresh?F('wells','How many wells',4,'',N):''}${F('truckLb','Pounds of sand in one truck',comma(s.truckLb),'Used until you enter a truck’s real weight',N)}${F('meshes','Sand types on site',s.meshes.join(', '),'Separate with commas')}<button class="go">${fresh?'Create site':'Save site'}</button>${fresh&&!Object.keys(S()).length?'<button type="button" data-a="bring">Bring in a site you copied</button>':''}</form>`}
 const planRows=p=>[0,1,2].map(i=>`<div class="two">${Sel('m'+i,'Mesh',p[i]?.mesh||'',meshOpts(p[i]?.mesh))}${F('p'+i,'Pounds per stage',comma(p[i]?.lb),'',N)}</div>`).join('');
 const readPlan=f=>[0,1,2].map(i=>({mesh:f['m'+i],lb:num(f['p'+i])})).filter(x=>x.lb);
 const sandRows=()=>silos().map(s=>F('s-'+s.id,`${esc(s.name)}, ${esc(mesh(s.mesh))}`,'',lb(level(s))+' in it now',N+' placeholder="0"')).join('');
@@ -164,6 +173,8 @@ const sheets={
  finish(id){const c=current(all[id]);return wrap(`Finish ${lab(c.n)}`,`<p>${esc(all[id].name)}. Enter any sand not logged yet.</p>${bars(plan(c.plan),pumped(c.id))}<button type="button" data-a="fill" data-id="${esc(id)}">Fill in what’s left of the plan</button>${sandRows()}${F('end','End time','','Empty means now',T)}`,'Finish stage')},
  stage(id){const s=all[id];return wrap(`${esc(all[s.well]?.name)}, ${lab(s.n)}`,`${F('n','Stage number',s.n||'','Empty if you don’t know',N)}${F('start','Start',local(s.start),'',T)}${F('end','End',local(s.end),'Leave empty if it’s still running',T)}<h3>Sand plan</h3>${planRows(s.plan)}<h3>Sand logged</h3><ul class="list">${draw().filter(d=>d.stage===id).sort((a,b)=>a.at-b.at).map(d=>`<li><div style="flex:1">${lb(d.lb)} of ${esc(mesh(d.mesh))}<div class="sm dim">${esc(all[d.silo]?.name||'Removed silo')}, ${time(d.at)}</div></div><button type="button" data-a="dropDraw" data-id="${esc(d.id)}">Delete</button></li>`).join('')||'<li class="dim">None.</li>'}</ul>`,'Save stage')},
  siteEdit(){return siteForm(site,0)},newSite(){return siteForm({name:'',type:'Sandmax',truckLb:site.truckLb,meshes:site.meshes},1)},
+ copySite(){return wrap('Copy this site',`<p>${esc(site.name)} is copied. In the other app, choose Bring in a site and paste it.</p><label for="f-out">The copy<textarea id="f-out" readonly>${esc(copyText())}</textarea></label>`,'')},
+ bring(){return wrap('Bring in a site',`<label for="f-text">Paste the copy here<textarea id="f-text" name="text" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>`,'Bring it in')},
  report(){return wrap('Shift report',`<pre style="white-space:pre-wrap;font:inherit;margin:0;user-select:text;-webkit-user-select:text">${esc(report())}</pre>`,'')}
 };
 function open(name,id,vals){if(id&&!all[id])return;sheet={name,id};const d=$('#sheet');document.body.append($('#toast'));d.innerHTML=sheets[name](id);if(vals)for(const k in vals){const e=document.getElementById(k);if(e)e.value=vals[k]}if(!d.open)d.showModal();d.scrollTop=0;roomNote()}
@@ -183,6 +194,14 @@ const save={
  stage(f,id){const s=all[id],a=when(f.start,s.start)||s.start,b=when(f.end,s.end);if(b&&b<a)return'The end time is before the start.';const n=Math.round(num(f.n))||null,w=all[s.well],ch={[id]:{...s,n,start:a,end:b,plan:readPlan(f)}};if(w&&(!s.end||!b))ch[w.id]={...w,now:b?(n?n+1:null):n};act('Stage saved',ch)}
 };
 const siloNames={Sandmax:['A1','A2','B1','B2'],Solaris:[1,2,3,4,5,6].map(n=>'Silo '+n),Solaris2:[7,8,9,10,11,12].map(n=>'Silo '+n)};
+const copyText=()=>JSON.stringify({sandTracker:1,id:sid,site,items:Object.fromEntries(Object.entries(all).map(([k,v])=>[k,clean(v)]))});
+let sure='';
+save.bring=f=>{let o;try{o=JSON.parse(f.text.trim())}catch{return'That isn’t a whole copy. Copy it again and paste all of it.'}
+ const ok=/^[\w-]{1,80}$/,obj=v=>v&&typeof v==='object'&&!Array.isArray(v),s=o?.site;
+ if(o?.sandTracker!==1||!ok.test(o.id)||!obj(s)||!s.name||!(s.truckLb>0)||!Array.isArray(s.meshes)||!obj(o.items)||!Object.entries(o.items).every(([k,v])=>ok.test(k)&&obj(v)&&['silo','well','stage','load','draw'].includes(v.kind)))return'That isn’t a copy from this app.';
+ if(S()[o.id]&&sure!==f.text){sure=f.text;return`${s.name} is already here. Tap again to update it with this copy.`}
+ sure='';const ch={['sites/'+o.id]:s};for(const k in o.items)ch[`sites/${o.id}/items/${k}`]=o.items[k];
+ Object.assign(box,ch);LS.set('swt-outbox',box);tab='silos';pick(o.id);itemsReady=true;flush();render();scrollTo(0,0);say(s.name+' is in')};
 function saveSite(f,fresh){const names=siloNames[f.type];if(f.type==='Solaris2')f.type='Solaris';const m=[...new Set(f.meshes.split(',').map(x=>x.trim()).filter(Boolean))],o={name:f.name.trim()||f.type+' site',type:f.type,truckLb:num(f.truckLb),meshes:m};if(!o.truckLb)return'Enter the pounds of sand in one truck.';
  if(!fresh){put({['sites/'+sid]:{...site,...o}});say('Site saved');return}
  const id=uid(),t=Date.now(),ch={['sites/'+id]:{...o,created:t}},p=`sites/${id}/items/`;names.forEach((name,k)=>ch[p+'silo-'+(k+1)]={kind:'silo',name,order:k+1,mesh:'',baseLb:0,baseAt:t});
@@ -205,6 +224,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  else if(a==='switch'){pick(id);tab='silos';render()}
  else if(a==='addSilo')open('siloEdit');else if(a==='addWell')open('wellEdit');
  else if(a==='report'){const t=report();open('report');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied. Paste it into Teams or a text.'),()=>say('Couldn’t copy. Press and hold the text to copy it.'))}
+ else if(a==='copySite'){const t=copyText();open('copySite');(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>say('Copied.'),()=>{$('#f-out').select();say('Couldn’t copy. Press and hold the text, then Select All and Copy.')})}
+ else if(a==='signOut'){if(Object.keys(box).length)say('Some entries haven’t saved yet. Wait for signal, then sign out.');else window.sandDb.signOut().catch(e=>say(e.message))}
  else if(sheets[a])open(a,id)});
 document.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),d=e.target.dataset.site,s=sheet;let err;
  if(d!=null)err=saveSite(f,d==='1');else err=save[s.name]?.(f,s.id);
@@ -222,7 +243,7 @@ const read=s=>Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));
 function pick(id){if(id===sid)return;sid=id;LS.set('swt-site',id);items={};itemsReady=false;offItems?.();offItems=null;if(!db||!id)return;wait();
  offItems=db.collection(`sites/${id}/items`).onSnapshot(s=>{if(sid!==id)return;items=read(s);if(!s.metadata.fromCache){itemsReady=true;got()}render()},lost)}
 async function start(hot){tab=tabs[hot?.tab]?hot.tab:'silos';let again=hot?.sheet;const vals=hot?.vals;
- render();db=await(window.claude?.use?.('db')??null);
+ render();db=window.sandDb||await(window.claude?.use?.('db')??null);
  if(!db){$('#sub').textContent='Saved data isn’t available here';$('#note').hidden=false;$('#note div').textContent='Open this page from your Claude account to load and save your site.';return}
  wait();flush();
  db.collection('sites').onSnapshot(s=>{sites=read(s);if(!s.metadata.fromCache){ready=true;got()}const o=S(),ids=Object.keys(o).sort((a,b)=>o[b].created-o[a].created);if(!o[sid]&&ids.length){const l=LS.get('swt-site');pick(o[l]?l:ids[0])}render();

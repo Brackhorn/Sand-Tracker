@@ -9,11 +9,19 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 
 ## Files
 
-- `index.html`: the whole app.
-- `test.py`: runs it in Chromium against a stand-in database (`python3 test.py`, needs Playwright).
+- `public/`: the app. `index.html` is all of it, `web.js` does sign-in and saving, `sw.js` opens it with no signal.
+- `src/worker.js`: the Cloudflare Worker behind it: one password, sessions, and the saved data (a D1 database).
+- `wrangler.jsonc`: the Cloudflare setup. Pushing to `main` puts it live at sandtracker.bid once the repo is connected.
+- `test/app.py` tests the app; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
+- `claude-copy.py`: makes the version that runs inside Claude.
+
+## Setting it up
+
+1. Cloudflare: Workers & Pages, Create application, GitHub, pick this repo. Name `sand-tracker`, deploy command `npx wrangler deploy`. The database is made on the first deploy.
+2. In the Worker's Settings, under Variables and Secrets, add a **Secret** named `APP_PASSWORD`, 12 characters or more. The site stays locked until it's there. Changing it signs every device out.
 
 ## How it saves
 
-It runs as a claude.ai artifact and saves to that artifact's database: `sites/<id>` and `sites/<id>/items/<id>`, where `kind` is silo, well, stage, load or draw. Edits that haven't saved yet wait in the browser and retry. Opened on its own as a plain web page, it shows but can't save.
+Documents at `sites/<id>` and `sites/<id>/items/<id>`, where `kind` is silo, well, stage, load or draw. Edits show at once, wait on the phone until they're saved, and retry. Devices check for each other's changes every 15 seconds.
 
-No site data is kept in this repo.
+No site data and no password is kept in this repo.

@@ -1,5 +1,5 @@
 import glob, os, pathlib, tempfile
-PAGE=(pathlib.Path(__file__).resolve().parent/'index.html').as_uri()
+PAGE=(pathlib.Path(__file__).resolve().parents[1]/'public'/'index.html').as_uri()
 os.chdir(tempfile.mkdtemp()); print('pictures in',os.getcwd())
 from playwright.sync_api import sync_playwright
 MOCK='''const D={},L=[];const snap=p=>({docs:Object.keys(D).filter(k=>k.startsWith(p+'/')&&!k.slice(p.length+1).includes('/')).map(k=>({id:k.split('/').pop(),data:()=>D[k]})),metadata:{fromCache:false}});
@@ -10,6 +10,7 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path=ex[0] if ex else None)
     g=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,color_scheme='light').new_page()
     g.on('pageerror',lambda e:print('ERR',e)); g.add_init_script(MOCK)
+    g.route('**/web.js',lambda r:r.abort())
     g.route('**/fonts*/**',lambda r:r.abort())
     g.goto(PAGE); g.wait_for_timeout(400); g.screenshot(path='0.png')
     g.fill('#f-name','Test Pad'); g.click('form .go'); g.wait_for_timeout(300)
