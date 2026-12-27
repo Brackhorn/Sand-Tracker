@@ -232,7 +232,7 @@ try:
         rb.click(); rb.click(); g.wait_for_selector('#f-link'); rl = g.input_value('#f-link'); g.set_viewport_size({'width': 320, 'height': 700}); assert g.evaluate("(()=>{const e=document.querySelector('#sheet');return e.scrollWidth<=e.clientWidth})()"); g.set_viewport_size({'width': 390, 'height': 844}); g.click('[data-a=close]')
         c9, g9 = phone(); g9.goto('about:blank'); g9.goto(rl); g9.wait_for_selector('#a-for'); g9.wait_for_timeout(700); assert 'ben.r' in g9.inner_text('#a-for') and '#' not in g9.url; g9.wait_for_timeout(150); g9.screenshot(path=tmp + '/reset-new.png'); g9.fill('#a-new', 'bens new pass'); g9.click('#signin .go'); saved(g9); g9.click('#signin .go'); g9.wait_for_selector('#signin', state='detached')
         assert req('GET', '/api/docs?c=sites', **H8)[0] == 401 and call_('reset-use', {'token': rl.split('=')[1], 'key': 'a' * 64}, {'x-sand': 'new'})[0] == 404 and call_('reset-link', {'id': me_(g)}, H)[0] == 400
-        cy, gy = phone(); login(gy, 'bens new pass', 'ben.r'); gy.wait_for_selector('#signin', state='detached')
+        cy, gy = phone(); gy.wait_for_selector('#signin h1'); login(gy, 'bens new pass', 'ben.r'); gy.wait_for_selector('#signin', state='detached')
         # forgot the password: the code works once, and signs every device out
         c4, g4 = phone(); g4.wait_for_selector('#signin'); g4.click('[data-to=in]'); g4.click('[data-to=reset]')
         def reset(cd, pw): g4.fill('#a-name', 'driver.one'); g4.fill('#a-code', cd); g4.fill('#a-new', pw); g4.click('#signin .go')

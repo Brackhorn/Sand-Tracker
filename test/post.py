@@ -37,6 +37,11 @@ with sync_playwright() as p:
     g=go(pad()); N=lambda:g.locator('#view .silos b').all_inner_texts(); g.click('#view .silos [data-id=silo-1]'); g.click('#sheet [data-a=siloEdit]'); g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert 'Tap again to remove A1' in g.inner_text('#toast') and len(N())==4; g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert N()==['A2','B1','B2']
     g.click('nav [data-id=site]'); g.click('[data-a=addSilo]'); assert g.input_value('#f-name')=='A1'; g.select_option('#f-mesh','100 mesh'); g.fill('#f-lv','417000'); g.click('#sheet form>.go'); g.click('nav [data-id=silos]'); assert N()==['A1','A2','B1','B2'],N()
     g.click('#view .silos [data-id=silo-3]'); g.click('#sheet [data-a=siloEdit]'); g.click('#sheet [data-a=drop]'); g.wait_for_timeout(80); assert '4 trucks coming to it' in g.inner_text('#toast'); g.click('#sheet [data-a=close]')
+    # the order the wells take turns, and the one that's next
+    g=go(pad()); g.click('nav [data-id=wells]'); assert 'Next in order' not in g.inner_text('#view'); g.click('nav [data-id=site]'); g.click('[data-a=rota]'); R=lambda:g.locator('#ro b').all_inner_texts(); assert R()==['Black','White','Blue','Red']
+    g.locator('#ro [data-a=roUp]').nth(0).click(); g.locator('#ro [data-a=roUp]').nth(1).click(); assert R()==['White','Blue','Black','Red'],R(); g.screenshot(path='rota.png'); g.click('#sheet form>.go'); g.wait_for_timeout(80); assert 'Stages go White, Blue, Black, Red, then around again' in g.inner_text('#view')
+    g.click('nav [data-id=wells]'); X=lambda:[n.strip() for n in g.locator('#view .next .name').all_inner_texts()]; assert X()==['Black','Red','White'] and 'Next in order' in g.locator('#view .next').first.inner_text(),X(); g.evaluate("document.querySelector('#toast').hidden=true"); g.locator('#view .next').first.scroll_into_view_if_needed(); g.screenshot(path='rota2.png')
+    g.click('[data-a=finish]'); g.click('#sheet form>.go'); g.wait_for_selector('#f-post'); g.click('[data-a=close]'); g.click('[data-a=start][data-id=well-4]'); g.click('#sheet form>.go'); g.wait_for_timeout(80); assert X()[0]=='White',X()
     # the sand schematic: which silo runs 1st and 2nd, how much, and what it leaves; made-up numbers
     def two():
         d=pad(); del d[P+'st']; d[P+'silo-3']['baseLb']=351000
