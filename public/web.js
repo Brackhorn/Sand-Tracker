@@ -253,7 +253,7 @@ window.sandDb = {
   admin: () => get('swt-admin') === true,
   accounts: () => call('GET', 'accounts'),
   joined() { try { const j = JSON.parse(sessionStorage.getItem('joined')); sessionStorage.removeItem('joined'); return j; } catch { return null; } },
-  async signOut() { await call('POST', 'sign-out', {}); forget(); location.reload(); },
+  async signOut() { try { const s = PM() && await theSub(); if (s) await s.unsubscribe(); } catch {} await call('POST', 'sign-out', {}); forget(); location.reload(); },
 };
 opened();
 if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); put('swt-admin', r.admin === true); dispatchEvent(new Event('sand-profile')); if (r.needsName && !panel && !invite) { naming = r.needsName; show('name'); } } }).catch(() => {});
@@ -268,5 +268,23 @@ function renewPage() {
 }
 SW?.addEventListener('controllerchange', () => { if (had) { stale = true; renewPage(); } had = true; });
 setInterval(() => document.hidden || look(), 60000); document.addEventListener('visibilitychange', () => document.hidden || (look(), renewPage())); setInterval(renewPage, 2000);
+// Alerts on this phone. The phone gives an address only this site can send to; which alerts it wants is kept with that address, for each pad.
+const PM = () => reg && 'PushManager' in window && 'Notification' in window; let pushKey = null;
+const theSub = async () => { const r = await navigator.serviceWorker.ready; return r.pushManager.getSubscription(); };
+const alertCall = (what, site, sub, more) => call('POST', 'alerts', { do: what, site, sub: sub?.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...more });
+window.sandDb.alerts = {
+  can: () => !!PM(),
+  async get(site) { if (!PM()) return null; pushKey ||= (await call('POST', 'alerts', { do: 'key' })).key; const s = Notification.permission === 'granted' && await theSub(); return s ? (await alertCall('get', site, s)).picks : null; },
+  async on(site, picks) {
+    if (await Notification.requestPermission() !== 'granted') throw { message: 'Your phone is blocking alerts for this app. Turn them on in your phone’s Settings, under Notifications, then try again.' };
+    const r = await navigator.serviceWorker.ready; let s = await r.pushManager.getSubscription();
+    if (!s) { const k = pushKey || (await call('POST', 'alerts', { do: 'key' })).key, raw = Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); try { s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }); } catch { throw { message: 'This phone couldn’t turn alerts on. Check your signal and try again.' }; } }
+    return (await alertCall('set', site, s, { picks })).picks;
+  },
+  async set(site, picks) { return (await alertCall('set', site, await theSub(), { picks })).picks; },
+  async off(site) { const s = await theSub(); if (s) await alertCall('off', site, s); },
+  async test(site) { await alertCall('test', site, await theSub()); },
+  due: (site, due) => call('POST', 'alerts', { do: 'due', site, due }),
+};
 window.sandDb.refresh = async () => { await call('GET', 'me'); sendPhotos(); await Promise.all([...Object.values(cols).filter(c => c.used()).map(c => c.poll()), look()]); };
 }

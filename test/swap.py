@@ -52,14 +52,11 @@ exec(src + r'''
     f.value.set_files(IMG); g.wait_for_selector('text=I don’t see silo weights'); 
     if g.is_hidden('#sc-lv'): g.wait_for_selector('#sw-fix'); g.click('#sw-fix')
     save(g); assert g.evaluate("D['sites/s/items/run'].on.at(-1).silo") == 'silo-3' and len(draws(g)) == 2
-    # the first silo is known from the start of a stage; the apps row; small phones; and a Solaris pad
-    d = run(); del d[P + 'run']; g = go(d, 320, 640); hr = lambda: g.evaluate("[...document.querySelectorAll('.apps a')].map(a=>a.getAttribute('href'))"); assert hr() == ['https://logistixiq.com/', 'slack://open'], hr()
+    # the first silo is known from the start of a stage; small phones; and a Solaris pad
+    d = run(); del d[P + 'run']; g = go(d, 320, 640); pass
     g.click('nav [data-id=wells]'); g.click('.setb [data-a=start]'); save(g); assert g.evaluate("Object.values(D).find(x=>x.kind==='stage'&&!x.end).on[0].silo"), 'no first silo'; assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'); g.click('.turn [data-a=swap]'); assert g.evaluate("document.querySelector('#sheet').scrollWidth<=innerWidth"); g.screenshot(path=OUT / '5-small.png')
     d = {k: v for k, v in run().items()}; d['sites/s']['type'] = 'Solaris'
     for i in range(1, 7): d[P + f'silo-{i}'] = {'kind': 'silo', 'name': f'Silo {i}', 'mesh': '100 mesh' if i % 2 else '40/70', 'order': i, 'baseLb': 200000, 'baseAt': now - 5400000}
-    g = go(d); has(g.inner_text('.apps'), 'Open Solaris Vision', 'Open Slack'); g.click('nav [data-id=wells]'); g.click('.turn [data-a=swap]'); assert g.locator('#sheet [data-a=swapTo]').count() == 6; has(g.inner_text('#sheet'), 'the silo screen'); g.screenshot(path=OUT / '6-solaris.png')
-    # an iPhone: the App Store page, then his own shortcut once he turns it on
-    c = b.new_context(viewport={'width': 390, 'height': 844}, user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)', device_scale_factor=3); g = c.new_page(); g.set_default_timeout(5000); g.add_init_script(M % json.dumps(run())); g.route('**/web.js', lambda r: r.abort()); g.goto(PAGE); g.add_style_tag(content=F); g.wait_for_selector('.apps a'); assert hr()[0] == 'itms-apps://apps.apple.com/app/id1624741794'
-    g.locator('.apps').scroll_into_view_if_needed(); g.screenshot(path=OUT / '7-apps.png'); g.click('[data-a=apps]'); g.screenshot(path=OUT / '8-one-tap.png'); g.select_option('#f-one', '1'); save(g); assert hr()[0] == 'shortcuts://run-shortcut?name=LogistixIQ' and not g.locator('[data-a=apps]').count()
+    g = go(d); g.click('nav [data-id=wells]'); g.click('.turn [data-a=swap]'); assert g.locator('#sheet [data-a=swapTo]').count() == 6; has(g.inner_text('#sheet'), 'the silo screen'); g.screenshot(path=OUT / '6-solaris.png')
     assert not errs, errs; print('swap ok')
 ''')

@@ -1,5 +1,5 @@
 // Opens the app with no signal: the newest copy from the network, or the last one kept if that takes too long.
-const NAME = 'sand-36', SHELL = ['/', '/web.js', '/manifest.webmanifest', '/icon-192.png'];
+const NAME = 'sand-37', SHELL = ['/', '/web.js', '/manifest.webmanifest', '/icon-192.png'];
 addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(SHELL))); });
 addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== NAME) await caches.delete(k); await clients.claim(); })()));
 addEventListener('fetch', e => {
@@ -13,3 +13,6 @@ addEventListener('fetch', e => {
     return Promise.race([net.catch(() => old), new Promise(r => setTimeout(r, 4000, old))]);
   })());
 });
+// alerts: shown as they come, and tapping one opens the app
+addEventListener('push', e => { let d = {}; try { d = e.data.json(); } catch {} e.waitUntil(registration.showNotification(d.title || 'Sand Tracker', { body: d.body || '', tag: d.tag, renotify: !!d.tag, icon: '/icon-192.png' })); });
+addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil((async () => { const l = await clients.matchAll({ type: 'window', includeUncontrolled: true }); return l[0] ? l[0].focus() : clients.openWindow('/'); })()); });

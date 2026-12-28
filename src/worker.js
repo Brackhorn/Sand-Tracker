@@ -31,6 +31,11 @@ const setup = db => tables ||= db.batch([
   'CREATE INDEX IF NOT EXISTS invites_site ON invites (owner, site)',
   'CREATE TABLE IF NOT EXISTS admins (account TEXT PRIMARY KEY)', // who may reset passwords; only ever added in the database itself
   'CREATE TABLE IF NOT EXISTS resets (id TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE, ends INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS alerts (id TEXT NOT NULL, account TEXT NOT NULL, owner TEXT NOT NULL, site TEXT NOT NULL, sub TEXT NOT NULL, picks TEXT NOT NULL, tz TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (id, owner, site))',
+  'CREATE INDEX IF NOT EXISTS alerts_pad ON alerts (owner, site)',
+  'CREATE TABLE IF NOT EXISTS told (id TEXT PRIMARY KEY, at INTEGER NOT NULL)', // alerts already sent, so each goes once
+  'CREATE TABLE IF NOT EXISTS due (owner TEXT NOT NULL, site TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (owner, site))', // the next order in a pad's plan
+  'CREATE TABLE IF NOT EXISTS pushkey (id INTEGER PRIMARY KEY, body TEXT NOT NULL)', // this site's own key for sending alerts, made here the first time
   'CREATE TABLE IF NOT EXISTS tries (who TEXT NOT NULL, at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS tries_who ON tries (who, at)',
 ].map(s => db.prepare(s))).catch(e => { tables = null; throw e; });
@@ -422,7 +427,7 @@ const ADMIN = ['accounts', 'reset-link', 'reset-stop'], PEOPLE = ['off', 'invite
 
 const PATH = /^(sites|sites\/[\w-]{1,80}\/items)\/[\w-]{1,80}$/, COL = /^(sites|sites\/[\w-]{1,80}\/items)$/, PAGE = 1000;
 
-async function api(req, env) {
+async function api(req, env, ctx) {
   const url = new URL(req.url), at = url.pathname.slice(5), m = req.method, db = env.DB;
   // Changes only from this site's own page: other sites can't send this header.
   const as = req.headers.get('x-sand');
@@ -437,7 +442,7 @@ async function api(req, env) {
   }
   const me = await current(req, env);
   // The page also says whose data it holds, so one person's unsaved edits never land in another's account.
-  if (!me || ((at === 'docs' || at === 'people' || ADMIN.includes(at) || (m !== 'GET' && (at === 'profile' || PEOPLE.includes(at))) || (m !== 'GET' && (at === 'photo' || at === 'read' || at === 'ask'))) && as !== me.account)) return no('Sign in.', 401);
+  if (!me || ((at === 'docs' || at === 'people' || ADMIN.includes(at) || (m !== 'GET' && (at === 'profile' || PEOPLE.includes(at))) || (m !== 'GET' && (at === 'photo' || at === 'read' || at === 'ask' || at === 'alerts'))) && as !== me.account)) return no('Sign in.', 401);
   if (at === 'me' && m === 'GET') {
     const profile = await profileOf(db, me.account), guest = isName(profile.name || '') ? null : await guestOf(db, me.account); // someone who joined before names were asked for
     return json({ account: me.account, name: me.name, admin: await isAdmin(db, me.account), profile, ...(guest ? { needsName: guest } : {}) }, 200, me.renew);
@@ -462,12 +467,13 @@ async function api(req, env) {
     if (!same(await sha(me.salt + String(b.old)), me.hash)) return no('That isn’t your current password.', 403);
     if (at === 'password') return KEY.test(b.key) ? changeKey(db, { id: me.account, name: me.name }, b.key) : no('Something went wrong. Try again.');
     for (let l; (l = await env.PHOTOS.list({ prefix: me.account + '/', limit: 1000 })).objects.length;) await env.PHOTOS.delete(l.objects.map(o => o.key));
-    await db.batch(['DELETE FROM shares WHERE owner = ?', 'DELETE FROM shares WHERE account = ?', 'DELETE FROM invites WHERE owner = ?', 'DELETE FROM profiles WHERE account = ?', 'DELETE FROM docs WHERE account = ?', 'DELETE FROM resets WHERE account = ?', 'DELETE FROM admins WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
+    await db.batch(['DELETE FROM alerts WHERE owner = ?', 'DELETE FROM alerts WHERE account = ?', 'DELETE FROM due WHERE owner = ?', 'DELETE FROM shares WHERE owner = ?', 'DELETE FROM shares WHERE account = ?', 'DELETE FROM invites WHERE owner = ?', 'DELETE FROM profiles WHERE account = ?', 'DELETE FROM docs WHERE account = ?', 'DELETE FROM resets WHERE account = ?', 'DELETE FROM admins WHERE account = ?', 'DELETE FROM logins WHERE account = ?', 'DELETE FROM accounts WHERE id = ?'].map(s => db.prepare(s).bind(me.account)));
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
   if (at === 'read' && m === 'POST') { const of = url.searchParams.get('of'); return readPicture(req, env, me, of === 'screen' || of === 'sign', of === 'sign'); }
   if (at === 'ask' && m === 'POST') return askIt(req, env, me);
+  if (at === 'alerts' && m === 'POST') return alerts(req, env, me);
   if (at === 'off' && m === 'POST') return daysOff(req, env, me);
   if ((at === 'people' && m === 'GET') || (PEOPLE.includes(at) && m === 'POST')) return people(at, req, env, me, url);
   if ((at === 'accounts' && m === 'GET') || (ADMIN.includes(at) && at !== 'accounts' && m === 'POST')) return resetting(at, req, db, me);
@@ -499,7 +505,10 @@ async function api(req, env) {
     const day = Math.floor(Date.now() / DAY);
     const count = await db.prepare('UPDATE accounts SET writes = CASE WHEN day = ?1 THEN writes + 1 ELSE 1 END, day = ?1 WHERE id = ?2 RETURNING writes').bind(day, me.account).first();
     if (!count || count.writes > MAX_WRITES) return no('Too many saves today. Entries stay on this phone and save tomorrow.', 429);
+    const heard = bits.length === 4 && await db.prepare('SELECT 1 FROM alerts WHERE owner = ? AND site = ? LIMIT 1').bind(w.owner, w.site).first();
+    const was = heard && (await db.prepare('SELECT body FROM docs WHERE account = ? AND path = ?').bind(w.owner, real).first())?.body;
     const row = await keep(db, w.owner, real, body).first();
+    if (heard && body) ctx?.waitUntil(changed(env, w.owner, w.site, bits[3], was ? JSON.parse(was) : null, JSON.parse(body), me.account).catch(e => console.error('alert', e)));
     return json({ rev: row.rev }, 200, me.renew);
   }
   return no('Not found.', 404);
@@ -523,14 +532,136 @@ async function endDue(env, now = Date.now()) {
     const { id: wid, ...well } = items.find(i => i.id === s.well && i.kind === 'well') || {};
     if (wid) out.push(put(`${r.col}/${wid}`, { ...well, now: s.n ? s.n + 1 : null }, now));
     await db.batch([...out, put(r.path, { ...s, end: autoEnd, auto: true }, now)]);
+    await changed(env, r.account, pad.slice(6), id, s, { ...s, end: autoEnd, auto: true }, '', 0);
   } catch (e) { console.error('auto end', e); }
 }
 
+// Alerts on a phone's lock screen. Each phone picks its own for each pad. They go through the phone maker's push service, locked so only that
+// phone can read them (RFC 8291), and signed with this site's key (RFC 8292). Nobody gets one for a change they made themselves.
+const PICKS = ['stage', 'swap', 'low', 'over', 'order', 'truck'], PUSH = /^(fcm\.googleapis\.com|[\w.-]+\.push\.apple\.com|updates\.push\.services\.mozilla\.com|[\w.-]+\.notify\.windows\.com)$/, LOW = 50000;
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un64 = t => Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const EC = { name: 'ECDH', namedCurve: 'P-256' }, SIGN = { name: 'ECDSA', namedCurve: 'P-256' };
+async function pushKey(db) {
+  const get = () => db.prepare('SELECT body FROM pushkey WHERE id = 1').first();
+  let row = await get();
+  if (!row) {
+    const k = await crypto.subtle.generateKey(SIGN, true, ['sign', 'verify']);
+    await db.prepare('INSERT INTO pushkey (id, body) VALUES (1, ?) ON CONFLICT (id) DO NOTHING').bind(JSON.stringify({ pub: b64(await crypto.subtle.exportKey('raw', k.publicKey)), jwk: await crypto.subtle.exportKey('jwk', k.privateKey) })).run();
+    row = await get();
+  }
+  return JSON.parse(row.body);
+}
+const okSub = s => { try { const u = new URL(s.endpoint); return u.protocol === 'https:' && PUSH.test(u.hostname) && s.endpoint.length < 1000 && un64(s.keys.p256dh).length === 65 && un64(s.keys.auth).length === 16; } catch { return false; } };
+async function lock(sub, text) {
+  const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+  const hkdf = async (salt, key, info, n) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await crypto.subtle.importKey('raw', key, 'HKDF', false, ['deriveBits']), n * 8));
+  const theirs = un64(sub.keys.p256dh), mine = await crypto.subtle.generateKey(EC, true, ['deriveBits']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', mine.publicKey));
+  const both = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', theirs, EC, false, []) }, mine.privateKey, 256));
+  const ikm = await hkdf(un64(sub.keys.auth), both, cat(enc.encode('WebPush: info\0'), theirs, pub), 32), salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']), iv = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  return cat(salt, new Uint8Array([0, 0, 16, 0, 65]), pub, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, cat(enc.encode(text), new Uint8Array([2])))));
+}
+async function push(db, row, note) {
+  const sub = JSON.parse(row.sub), k = await pushKey(db), part = o => b64(enc.encode(JSON.stringify(o)));
+  const head = part({ typ: 'JWT', alg: 'ES256' }) + '.' + part({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 6 * 3600, sub: 'https://sandtracker.bid' });
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await crypto.subtle.importKey('jwk', k.jwk, SIGN, false, ['sign']), enc.encode(head));
+  const r = await fetch(sub.endpoint, { method: 'POST', headers: { TTL: '3600', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${head}.${b64(sig)}, k=${k.pub}` }, body: await lock(sub, JSON.stringify(note)) });
+  if (r.status === 404 || r.status === 410) await db.prepare('DELETE FROM alerts WHERE id = ?').bind(row.id).run(); // turned off on the phone
+  else if (!r.ok) console.error('push', r.status, (await r.text()).slice(0, 200));
+  return r.ok;
+}
+const clock = (t, tz) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz }).replace(/\u202f/g, ' '), pounds = n => Math.round(n).toLocaleString('en-US') + ' lb';
+// One alert to everyone on the pad who picked that kind and is still on it. `once` keeps the same thing from going twice.
+async function tell(env, owner, site, kind, once, not, make) {
+  const db = env.DB, { results } = await db.prepare("SELECT a.* FROM alerts a WHERE a.owner = ?1 AND a.site = ?2 AND a.account <> ?3 AND (a.account = ?1 OR EXISTS (SELECT 1 FROM shares s WHERE s.owner = ?1 AND s.site = ?2 AND s.account = a.account))").bind(owner, site, not || '').all();
+  const to = results.filter(x => JSON.parse(x.picks).includes(kind)); if (!to.length) return;
+  if (!(await db.prepare('INSERT INTO told (id, at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING').bind(`${owner} ${site} ${kind} ${once}`, Date.now()).run()).meta.changes) return;
+  await Promise.all(to.map(x => push(db, x, { ...make(x.tz), tag: `${site}-${kind}` }).catch(e => console.error('push', e))));
+}
+async function padNow(db, owner, site) {
+  const pad = JSON.parse((await db.prepare('SELECT body FROM docs WHERE account = ? AND path = ?').bind(owner, 'sites/' + site).first())?.body || 'null'); if (!pad) return null;
+  const col = `sites/${site}/items`, items = (await db.prepare('SELECT path, body FROM docs WHERE account = ? AND col = ? AND body IS NOT NULL').bind(owner, col).all()).results.map(x => ({ ...JSON.parse(x.body), id: x.path.slice(col.length + 1) }));
+  const of = k => items.filter(x => x.kind === k), loads = of('load').filter(l => !l.offAt), draws = of('draw'), cone = pad.coneLb ?? (pad.type === 'Sandmax' ? 27500 : 0), get = id => items.find(x => x.id === id);
+  const held = s => Math.max(0, s.baseLb + (s.baseLb > 0 || s.cone ? cone : 0) + loads.filter(l => l.silo === s.id && l.inAt && l.inAt >= s.baseAt).reduce((a, l) => a + (l.lb || pad.truckLb), 0) - draws.filter(d => d.silo === s.id && d.at >= s.baseAt).reduce((a, d) => a + d.lb, 0));
+  const cap = (pad.maxTons ?? (pad.type === 'Sandmax' ? 215 : 0)) * 2000 || 8 * pad.truckLb, turns = st => (st.on || []).filter(x => get(x.silo)), turnLb = (st, i) => draws.filter(d => d.stage === st.id && d.turn === i).reduce((a, d) => a + d.lb, 0);
+  return { pad, of, get, loads, draws, held, cap, turns, turnLb };
+}
+const later = ms => new Promise(r => setTimeout(r, ms)), called = (o, w) => `${w?.name || 'A well'}`, num = o => o.n ? ', stage ' + o.n : '';
+async function changed(env, owner, site, id, was, o, by, wait = 4000) {
+  const db = env.DB, now = Date.now(); let kind = '';
+  if (o.kind === 'stage') { if (!was && !o.end && now - o.start < 2 * 36e5) kind = 'start'; else if (was && !was.end && o.end && now - o.end < 3 * 36e5) kind = 'end'; else if (was && !o.end && o.on?.length && o.on.at(-1).silo !== was.on?.at(-1)?.silo) kind = 'swap'; }
+  else if (o.kind === 'load' && o.inAt && !was?.inAt && !o.offAt && now - o.inAt < 3 * 36e5) kind = 'truck';
+  else if (!['silo', 'draw', 'load'].includes(o.kind)) return;
+  if (wait) await later(wait); // the rest of the same save (weights, pounds) comes in right behind it
+  const P = await padNow(db, owner, site); if (!P) return; const well = P.get(o.well);
+  if (kind === 'start') { const f = P.get(o.on?.[0]?.silo); await tell(env, owner, site, 'stage', 'start ' + id, by, tz => ({ title: called(o, well) + ' started' + num(o), body: `Started at ${clock(o.start, tz)}${f ? `, pulling from ${f.name}` : ''}.` })); }
+  if (kind === 'end') await tell(env, owner, site, 'stage', 'end ' + id, by, tz => ({ title: called(o, well) + ' ended' + num(o), body: `Ran ${clock(o.start, tz)} to ${clock(o.end, tz)}.${o.auto ? ' It ended by itself, so check it.' : ''}` }));
+  if (kind === 'swap') { const st = P.get(id) || o, l = P.turns(st), i = l.length - 2, to = P.get(o.on.at(-1).silo), f = i >= 0 && P.get(l[i].silo), lb = i >= 0 ? P.turnLb({ ...st, id }, i) : 0; if (to) await tell(env, owner, site, 'swap', id + ' ' + o.on.at(-1).at, by, () => ({ title: `Swapped to ${to.name} on ${called(o, well)}`, body: f && lb ? `${f.name} ran ${pounds(lb)}.` : 'No weights yet.' })); }
+  if (kind === 'truck') { const s = P.get(o.silo), l = P.get(id) || o; await tell(env, owner, site, 'truck', id, by, () => ({ title: 'Truck unloaded into ' + (s?.name || 'a silo'), body: `${l.lb ? pounds(l.lb) : 'No weight yet'}${l.mesh ? ' of ' + l.mesh : ''}.${l.tno ? ' Ticket ' + l.tno + '.' : ''}` })); }
+  await levels(env, owner, site, P);
+}
+// Silos getting low while they're pulled from, and silos a truck that's coming would overfill. Between weights, what's been pulled is worked
+// out from how fast this pad's own turns have run, and never past what's left of the stage's plan.
+async function levels(env, owner, site, P, now = Date.now()) {
+  const rates = []; for (const st of P.of('stage').filter(x => x.start > now - 2 * DAY)) P.turns(st).forEach((t, i, l) => { const lb = P.turnLb(st, i), end = l[i + 1]?.at || st.end; if (lb > 20000 && end && end - t.at > 5 * 6e4) rates.push(lb / (end - t.at)); });
+  const rate = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : 0;
+  for (const st of P.of('stage').filter(x => !x.end)) {
+    const t = P.turns(st).at(-1), s = t && P.get(t.silo); if (!s) continue;
+    const ran = P.draws.filter(d => d.stage === st.id && d.mesh === s.mesh).reduce((a, d) => a + d.lb, 0), need = (st.plan || []).filter(x => x.mesh === s.mesh).reduce((a, x) => a + x.lb, 0), gone = Math.min(rate * Math.max(0, now - Math.max(t.at, s.baseAt)), Math.max(0, need - ran)), left = P.held(s) - gone;
+    if (left < LOW) await tell(env, owner, site, 'low', `${st.id} ${s.id} ${t.at}`, '', () => ({ title: s.name + ' is getting low', body: `About ${pounds(Math.max(0, Math.round(left / 1000) * 1000))} left and they’re pulling from it.` }));
+  }
+  const usual = P.loads.filter(l => l.inAt && l.lb > 20000).sort((a, b) => b.inAt - a.inAt).slice(0, 20), lb = usual.length ? usual.reduce((a, l) => a + l.lb, 0) / usual.length : P.pad.truckLb;
+  for (const s of P.of('silo')) {
+    const next = P.loads.filter(l => !l.inAt && l.silo === s.id && !l.hold).sort((a, b) => a.at - b.at)[0]; if (!next || P.held(s) + (next.lb || lb) <= P.cap * 1.005) continue;
+    const other = P.of('silo').filter(x => x.id !== s.id && x.mesh === s.mesh && P.held(x) + lb <= P.cap).sort((a, b) => P.held(a) - P.held(b))[0];
+    await tell(env, owner, site, 'over', `${s.id} ${next.id}`, '', () => ({ title: s.name + ' is almost full', body: `One more truck would put it over ${P.cap / 2000} tons.${other ? ` Send it to ${other.name}.` : ''}` }));
+  }
+}
+// every five minutes: orders the plan says are due, and silos that have run low since the last weights
+async function onTheClock(env, now = Date.now()) {
+  const db = env.DB; await db.prepare('DELETE FROM told WHERE at < ?').bind(now - 7 * DAY).run();
+  for (const { owner, site } of (await db.prepare('SELECT DISTINCT owner, site FROM alerts').all()).results) try {
+    const P = await padNow(db, owner, site); if (!P) continue; if (P.of('stage').some(x => !x.end)) await levels(env, owner, site, P, now);
+    const row = await db.prepare('SELECT body FROM due WHERE owner = ? AND site = ?').bind(owner, site).first(), d = row && JSON.parse(row.body);
+    if (d && d.by - now < 25 * 6e4 && now - d.by < 36e5) await tell(env, owner, site, 'order', `${d.key}`, '', tz => ({ title: `Order ${d.n} ${d.n === 1 ? 'truck' : 'trucks'} of ${d.mesh}`, body: `${d.by > now ? 'By ' + clock(d.by, tz) : 'Now'}, so they’re here for ${d.well}.${d.room ? ' ' + d.room : ''}` }));
+  } catch (e) { console.error('alerts', e); }
+}
+async function alerts(req, env, me) {
+  const db = env.DB, b = await req.json().catch(() => null) || {};
+  if (b.do === 'key') return json({ key: (await pushKey(db)).pub }, 200, me.renew);
+  const w = await where(db, me, String(b.site || '')); if (!w) return no('You’re not on this pad anymore.', 403);
+  if (b.do === 'due') { // the app works out the plan, and leaves the next order here so it can be said on time
+    if (!w.edit) return no(LOOK, 403);
+    const d = b.due, t = (x, n) => String(x ?? '').slice(0, n); if (d && !(d.by > 0 && d.n > 0 && d.n < 100)) return no('Something went wrong. Try again.');
+    if (!d) await db.prepare('DELETE FROM due WHERE owner = ? AND site = ?').bind(w.owner, w.site).run();
+    else await db.prepare('INSERT INTO due (owner, site, body, at) VALUES (?, ?, ?, ?) ON CONFLICT (owner, site) DO UPDATE SET body = excluded.body, at = excluded.at').bind(w.owner, w.site, JSON.stringify({ by: Math.round(d.by), n: Math.round(d.n), mesh: t(d.mesh, 40), well: t(d.well, 40), room: t(d.room, 80), key: t(d.key, 90) }), Date.now()).run();
+    return json({ ok: true });
+  }
+  if (!okSub(b.sub)) return no('This phone can’t get alerts from here.');
+  const id = await sha(b.sub.endpoint), mine = () => db.prepare('SELECT * FROM alerts WHERE id = ? AND owner = ? AND site = ? AND account = ?').bind(id, w.owner, w.site, me.account).first();
+  if (b.do === 'get') { const r = await mine(); return json({ picks: r ? JSON.parse(r.picks) : null }); }
+  if (b.do === 'off') { await db.prepare('DELETE FROM alerts WHERE id = ? AND owner = ? AND site = ?').bind(id, w.owner, w.site).run(); return json({ picks: null }); }
+  if (b.do === 'set') {
+    const picks = PICKS.filter(k => Array.isArray(b.picks) && b.picks.includes(k)); let tz = String(b.tz || ''); try { clock(0, tz || 'x'); } catch { tz = 'America/Chicago'; }
+    if ((await db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE account = ? AND id <> ?').bind(me.account, id).first()).n >= 30) return no('Alerts are on for too many phones and pads. Turn some off first.', 429);
+    await db.batch([db.prepare('DELETE FROM alerts WHERE id = ? AND account <> ?').bind(id, me.account), // someone else used to sign in on this phone
+      db.prepare('INSERT INTO alerts (id, account, owner, site, sub, picks, tz, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id, owner, site) DO UPDATE SET account = excluded.account, sub = excluded.sub, picks = excluded.picks, tz = excluded.tz')
+        .bind(id, me.account, w.owner, w.site, JSON.stringify({ endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } }), JSON.stringify(picks), tz, Date.now())]);
+    return json({ picks });
+  }
+  if (b.do === 'test') {
+    if (await tooMany(db, 'test ' + me.account, 10, QUARTER)) return no(WAIT, 429);
+    const r = await mine(); if (!r) return no('Turn alerts on first.');
+    return await push(db, r, { title: 'Alerts are working', body: 'This is what one looks like.', tag: 'test' }) ? json({ ok: true }) : no('It didn’t go through. Turn alerts off and on, then try again.', 502);
+  }
+  return no('Not found.', 404);
+}
+
 export default {
-  async scheduled(event, env) { await endDue(env); },
-  async fetch(req, env) {
+  async scheduled(event, env) { await endDue(env); await onTheClock(env); },
+  async fetch(req, env, ctx) {
     if (!new URL(req.url).pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
-    try { return await api(req, env); }
+    try { return await api(req, env, ctx); }
     catch (e) { console.error(e); return no('Something went wrong. Try again.', 500); }
   },
 };
