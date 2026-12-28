@@ -175,7 +175,7 @@ function collection(name) {
   return c;
 }
 const pollAll = () => { if (!document.hidden && !asking) for (const c in cols) if (cols[c].used()) cols[c].poll(); };
-setInterval(pollAll, 15000); addEventListener('online', pollAll); document.addEventListener('visibilitychange', pollAll);
+setInterval(pollAll, 8000); addEventListener('online', pollAll); document.addEventListener('visibilitychange', pollAll);
 
 // Ticket photos wait on the phone (IndexedDB) until they're saved online, so no signal at the pad doesn't lose one.
 const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -257,5 +257,16 @@ window.sandDb = {
 };
 opened();
 if (me) call('GET', 'me').then(r => { if (r.account === me.account) { put('swt-profile', r.profile || {}); put('swt-admin', r.admin === true); dispatchEvent(new Event('sand-profile')); if (r.needsName && !panel && !invite) { naming = r.needsName; show('name'); } } }).catch(() => {});
-navigator.serviceWorker?.register('/sw.js').catch(() => {});
+// The app stays current without being closed. Every minute, and whenever it's opened again, it looks for a new version. One that's found
+// takes over by itself (sw.js), and then the page loads again on its own, once nobody is typing, has a page open or is sending a photo.
+const SW = navigator.serviceWorker; let had = !!SW?.controller, stale = false;
+const reg = SW?.register('/sw.js').catch(() => null), look = () => reg?.then(r => r?.update()).catch(() => {});
+const busyNow = () => panel || sending || document.hidden || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+function renewPage() {
+  if (!stale || busyNow() || Date.now() - (Number(sessionStorage.getItem('swt-renewed')) || 0) < 20000) return;
+  stale = false; sessionStorage.setItem('swt-renewed', Date.now()); sessionStorage.setItem('swt-back', JSON.stringify(window.sandPlace?.() || {})); location.reload();
+}
+SW?.addEventListener('controllerchange', () => { if (had) { stale = true; renewPage(); } had = true; });
+setInterval(() => document.hidden || look(), 60000); document.addEventListener('visibilitychange', () => document.hidden || (look(), renewPage())); setInterval(renewPage, 2000);
+window.sandDb.refresh = async () => { await call('GET', 'me'); sendPhotos(); await Promise.all([...Object.values(cols).filter(c => c.used()).map(c => c.poll()), look()]); };
 }

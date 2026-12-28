@@ -14,6 +14,8 @@
 /* Night shift: one dark teal look, day and night */
 :root{color-scheme:dark;--bg:#10282b;--ink:#f3efe6;--dim:#a9c2c0;--line:#2f5256;--soft:#1d3d41;--panel:#21474b;--deep:#0b1d20;--head:#10282b;--sand:#f6d49a;--sand2:#d79a55;--go:#ff9a76;--goink:#2b120a;--big:Sora,"Avenir Next",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
+html{overscroll-behavior-y:contain}
+#ptr{position:fixed;z-index:9;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translate(-50%,-80px);background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;border-radius:99px;padding:9px 18px;pointer-events:none}#ptr.go{transition:transform .2s}@media (prefers-reduced-motion:reduce){#ptr.go{transition:none}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px));-webkit-text-size-adjust:100%}
 h1,h2,h3,.big{font-family:var(--big);font-weight:600;line-height:1.1;margin:0;letter-spacing:-.02em}h1{font-weight:700;font-size:28px}
 h2{font-size:21px}h3{font-size:18px}p{margin:0}.dim{color:var(--dim)}.sm{font-size:14px}.warn{color:var(--go);font-weight:600}
@@ -109,6 +111,7 @@ details summary{min-height:44px;display:flex;align-items:center;justify-content:
 </main>
 <nav hidden aria-label="Sections"><div class="wrap"></div></nav>
 <dialog id="sheet"></dialog>
+<div id="ptr" role="status" hidden></div>
 <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 <!--web--><script src="/web.js"></script><!--/web-->
 <script>
@@ -697,7 +700,17 @@ const lost=()=>{clearTimeout(slowT);saveErr='Lost the connection to your saved d
 const read=s=>Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));
 function pick(id){if(id===sid)return;sid=id;LS.set('swt-site',id);items={};itemsReady=false;offItems?.();offItems=null;if(!db||!id)return;wait();
  offItems=db.collection(`sites/${id}/items`).onSnapshot(s=>{if(sid!==id)return;items=read(s);if(!s.metadata.fromCache){itemsReady=true;got()}render()},lost)}
-async function start(hot){const opens=window.sandDb?.profile?.().opens;tab=tabs[hot?.tab]?hot.tab:tabs[opens]?opens:'silos';let again=hot?.sheet;const vals=hot?.vals;
+/* pull down from the top to check for anything new right now */
+let pullY=null,pulled=0,freshing=false;
+const ptr=(y,t,go)=>{const e=$('#ptr');e.hidden=false;e.className=go?'go':'';if(e.textContent!==t)e.textContent=t;e.style.transform=`translate(-50%,${y}px)`},ptrOff=()=>{const e=$('#ptr');e.className='go';e.style.transform='';setTimeout(()=>{if(pullY===null&&!freshing)e.hidden=true},250)};
+async function refreshNow(){if(freshing||!window.sandDb?.refresh)return;freshing=true;ptr(0,'Checking…',1);const t=Date.now();let m='';try{flush();await window.sandDb.refresh();m='Up to date'}catch(e){m=e.message||'No connection. Try again when you have signal.'}await new Promise(r=>setTimeout(r,Math.max(0,500-(Date.now()-t))));freshing=false;ptrOff();render();say(m)}
+addEventListener('touchstart',e=>{pullY=e.touches.length===1&&scrollY<=0&&!freshing&&window.sandDb?.refresh&&!document.querySelector('dialog[open],#signin')?e.touches[0].clientY:null;pulled=0},{passive:true});
+addEventListener('touchmove',e=>{if(pullY===null)return;pulled=scrollY>0?0:e.touches[0].clientY-pullY;if(pulled>12)ptr(Math.min(0,pulled/1.4-70),pulled>100?'Let go to refresh':'Pull to refresh');else $('#ptr').hidden=true},{passive:true});
+for(const n of['touchend','touchcancel'])addEventListener(n,()=>{if(pullY===null)return;pullY=null;if(n==='touchend'&&pulled>100)refreshNow();else if(pulled>12)ptrOff();pulled=0});
+/* when a new version loads itself, it comes back to the same page and place */
+window.sandPlace=()=>({tab,y:scrollY});
+const cameBack=(()=>{try{const b=JSON.parse(sessionStorage.getItem('swt-back'));sessionStorage.removeItem('swt-back');return b}catch{return null}})();
+async function start(hot){hot=hot||(cameBack?.tab?{tab:cameBack.tab}:hot);if(cameBack)setTimeout(()=>{scrollTo(0,cameBack.y||0);say('The app updated itself')},900);const opens=window.sandDb?.profile?.().opens;tab=tabs[hot?.tab]?hot.tab:tabs[opens]?opens:'silos';let again=hot?.sheet;const vals=hot?.vals;
  render();db=window.sandDb||await(window.claude?.use?.('db')??null);
  if(!db){$('#sub').textContent='Saved data isn’t available here';$('#note').hidden=false;$('#note div').textContent='Open this page from your Claude account to load and save your site.';return}
  wait();flush();const j=db.joined?.();if(j){say(`You’re on ${j.pad} now`);if(j.board&&daysOn()){LS.set('swt-board',j.site);tab='days'}}addEventListener('sand-profile',()=>{if(tab==='site'&&!sheet)render()});
