@@ -76,7 +76,7 @@ with sync_playwright() as p:
     # no schematic and not enough sand yet: trucks that unload during the stage cover the rest, and a real schematic put in later takes over
     d_ = pad(); d_[P + 'silo-3']['baseLb'] = 200000; g = go(d_); g.click('nav [data-id=wells]'); g.click('.setb [data-a=start]'); has(g.inner_text('#sheet'), '105,762 lb of 100 mesh short. Trucks have to cover it.'); g.click('#sheet form>.go'); g.wait_for_timeout(100)
     g.evaluate("Object.assign(D,Object.fromEntries(Object.entries(D).filter(([k,v])=>v.kind==='load'&&!v.inAt).slice(0,4).map(([k,v])=>[k,{...v,inAt:Date.now()}])));fire()"); g.wait_for_timeout(100); g.click('.setb [data-a=finish]'); g.click('#sheet [data-a=fill]'); assert g.input_value('#f-s-silo-1') == '241,300' and g.input_value('#f-s-silo-3') == '225,000', (g.input_value('#f-s-silo-1'), g.input_value('#f-s-silo-3')); g.click('[data-a=close]')
-    g.click('.run1 [data-a=sch]'); g.fill('#f-r-silo-3', '100,000'); g.click('#sheet form>.go'); g.wait_for_timeout(80)
+    g.click('.duo [data-a=sch]'); g.fill('#f-r-silo-3', '100,000'); g.click('#sheet form>.go'); g.wait_for_timeout(80)
     if g.is_visible('#sheet'): g.click('#sheet form>.go'); g.wait_for_timeout(80)
     assert not g.evaluate("Object.values(D).find(x=>x.kind==='stage'&&!x.end).guess") and 'Pulling' not in g.inner_text('.run1')
     # the silos they're pulling from: tapped in order, one off and on again goes last, and the pounds follow the plan as it's typed

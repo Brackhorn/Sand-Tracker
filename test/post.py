@@ -101,7 +101,7 @@ with sync_playwright() as p:
         g.click('[data-a=finish]'); g.click('[data-a=fill]'); assert [g.input_value(f'#f-s-silo-{i}') for i in (1,2,3,4)]==['233,000','','','233,500']; g.click('#sheet form>.go'); g.wait_for_selector('#f-post'); g.click('[data-a=close]'); g.click('nav [data-id=silos]'); g.click('#view .silos [data-id=silo-1]'); assert '152,540' in g.inner_text('#sheet'); g.click('#sheet [data-a=close]')
     for w in (320,390):
         g=go(pad(),w); T=lambda s='#view':g.inner_text(s); V=lambda:g.input_value('#f-post')
-        g.click('nav [data-id=wells]'); print(T('#right')); g.screenshot(path=f'pw-{w}.png'); v=T(); assert '74\nof 184' in v and '110 stages left on the pad' in v, v; print(v.replace(chr(10),' | ')[:900])
+        g.click('nav [data-id=wells]'); print(T('#right')); g.screenshot(path=f'pw-{w}.png'); v=T(); assert '74 of 184' in v and '110 stages left on the pad' in v, v; print(v.replace(chr(10),' | ')[:900])
         g.click('[data-a=post]'); print(V()); assert V().startswith('Stage START 74 of 184') and 'END' not in V(); g.click('[data-a=close]')
         g.click('nav [data-id=silos]'); g.click('#view .silos [data-id=silo-3]'); g.locator('#sheet [data-a=here]').first.click(); g.wait_for_timeout(80); assert 'At location 0 min' in T('#sheet'); g.click('#sheet [data-a=allHere]'); g.wait_for_timeout(80); assert g.locator('#sheet [data-a=here]').count()==0; g.screenshot(path=f'phere-{w}.png'); g.click('#sheet [data-a=close]'); assert '4 at location' in T()
         # nine more ordered, then the stage ends

@@ -228,7 +228,7 @@ async function readPicture(req, env, me, screen, sign) {
 // number the facts don't have. Questions aren't kept.
 const MAX_ASKS = 100; // a day, for the whole site, so tickets always have enough of the AI left
 const ABOUT = ['left', 'silo', 'next', 'enough', 'room', 'coming', 'eta', 'ticket', 'stages', 'last', 'how', 'other', 'none'];
-const HOWS = ['finish', 'start', 'schematic', 'order', 'scan', 'weights', 'logistix', 'arrived', 'unloaded', 'numbers', 'post', 'report', 'invite', 'plan', 'turns', 'silo', 'log', 'find', 'password'];
+const HOWS = ['finish', 'start', 'swap', 'schematic', 'order', 'scan', 'weights', 'logistix', 'arrived', 'unloaded', 'numbers', 'post', 'report', 'invite', 'plan', 'turns', 'silo', 'log', 'find', 'password'];
 const ASK_Q = (b) => `You sort questions typed into a phone app that tracks frac sand silos, sand trucks and well stages on one pad. The people asking are sand coordinators and operators, and they type fast and misspell.
 Answer with only one JSON object and nothing after it. It always has "about", which is exactly one of the words below, and only the other fields that word calls for. "about" is one of:
 left: how much sand is left or on site. Put the sand size in "sand" if they name one.
@@ -241,7 +241,7 @@ eta: when trucks get here, or how far out they are.
 ticket: one ticket, load, truck, order or driver, named by a number or a person's name. Put only that number or name in "find".
 stages: which stage a well or the pad is on, how many are done or left, or what is running. Put the well in "well" if they name one.
 last: about the last stage that finished: how long it took, how much sand it used. Put the well in "well" if they name one.
-how: how to do something in the app. Put the closest of these in "how": finish (finish or end a stage), start (start a stage), schematic (sand schematic, which silos a stage runs from), order (order trucks), scan (scan a ticket), weights (set silo weights from a sign or the Sandmax screen), logistix (read LogistixIQ orders in), arrived (mark trucks at location), unloaded (mark a truck unloaded), numbers (set stage numbers or totals), post (make the stage post), report (shift report), invite (invite someone or change a role), plan (set a well's sand plan), turns (set the order wells go in), silo (add, rename or change a silo), log (log sand during a stage), find (find a ticket), password (change a password). If none fits, use about "none".
+how: how to do something in the app. Put the closest of these in "how": finish (finish or end a stage), start (start a stage), swap (they swapped to another silo during a stage), schematic (sand schematic, which silos a stage runs from), order (order trucks), scan (scan a ticket), weights (set silo weights from a sign or the Sandmax screen), logistix (read LogistixIQ orders in), arrived (mark trucks at location), unloaded (mark a truck unloaded), numbers (set stage numbers or totals), post (make the stage post), report (shift report), invite (invite someone or change a role), plan (set a well's sand plan), turns (set the order wells go in), silo (add, rename or change a silo), log (log sand during a stage), find (find a ticket), password (change a password). If none fits, use about "none".
 other: something else about this pad that the facts below answer, such as comparing silos, totals for the shift, or what a word in them means. Then write the answer in "answer", in one or two short plain sentences, using only the facts and copying numbers exactly as they are written. Do no math.
 none: anything else, or anything the facts don't answer.
 Examples:
@@ -312,7 +312,7 @@ async function engineerMay(db, w, bits, o) {
   if (kind !== o.kind) return ENG;
   if (kind === 'well') return was && only('now', 'sch') ? '' : ENG;
   if (kind === 'stage') {
-    if (was) { if (was.eng) o.eng = was.eng; else delete o.eng; return only('end', 'sch', 'plan', 'guess', 'from', 'autoEnd') && (!was.end || fresh(was)) ? '' : ENG; }
+    if (was) { if (was.eng) o.eng = was.eng; else delete o.eng; return only('on', 'end', 'sch', 'plan', 'guess', 'from', 'autoEnd') && (!was.end || fresh(was)) ? '' : ENG; }
     if (o.end || typeof o.well !== 'string' || (await read(o.well))?.kind !== 'well') return ENG;
     o.eng = w.engineer; return '';
   }
