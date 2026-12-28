@@ -34,7 +34,7 @@ Anyone can make an account on the site with a username and password, and sees on
 
 ## People on a pad
 
-Whoever makes a pad can invite people with a link (`/#join=<secret>`, good for a week). Operators, Solaris techs and Sandmax techs can see everything on it, coordinators can also change it, and management can also invite, change roles and remove people. Those links work for up to 50 people, coordinator and management links for one. The server checks the role on every request (`where` in `src/worker.js`); the app only hides what it would refuse.
+Whoever makes a pad can invite people with a link (`/#join=<secret>`, good for a week). Operators, Solaris techs and Sandmax techs can see everything on it, engineers can also put in the sand schematic and start and end stages (`engineerMay` in `src/worker.js` checks every save), coordinators can change everything on it, and management can also invite, change roles and remove people. Those links work for up to 50 people, engineer, coordinator and management links for one. The server checks the role on every request (`where` in `src/worker.js`); the app only hides what it would refuse.
 
 Joining a pad takes a name, and the person's job is set to the role they were invited as. It follows along if management changes that role, unless they picked a different job themselves. Anyone who joined without a name is asked for it the next time they open the app.
 

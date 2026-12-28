@@ -288,18 +288,41 @@ async function askIt(req, env, me) {
 // A pad belongs to the account that made it. For everyone invited it's a site named by their share's id (shr_...),
 // and this turns that name into whose data it is and what they may do with it: operators and techs look, coordinators also change
 // what's on the pad, and management also invites and removes people.
-const LOOK = 'You can see this pad but not change it.', RANK = { operator: 0, solaris: 0, sandmax: 0, coordinator: 1, management: 2 }, ROLES = Object.keys(RANK) /* 0 can only look */, WEEK = 7 * DAY, MAX_PEOPLE = 100;
+const LOOK = 'You can see this pad but not change it.', RANK = { operator: 0, solaris: 0, sandmax: 0, engineer: 0.5, coordinator: 1, management: 2 }, ROLES = Object.keys(RANK) /* 0 can only look, an engineer only runs stages (engineerMay) */, WEEK = 7 * DAY, MAX_PEOPLE = 100;
 async function where(db, me, sid) {
   if (!String(sid).startsWith('shr_')) return { owner: me.account, site: sid, mine: true, edit: true, manage: true };
   const s = await db.prepare(`SELECT s.owner, s.site, s.role, json_extract(d.body, '$.type') AS type FROM shares s LEFT JOIN docs d ON d.account = s.owner AND d.path = 'sites/' || s.site
     WHERE s.id = ? AND s.account = ?`).bind(sid, me.account).first();
-  return s && { owner: s.owner, site: s.site, mine: false, edit: RANK[s.role] === 2 || (RANK[s.role] === 1 && s.type !== 'Crew'), manage: s.role === 'management' };
+  return s && { owner: s.owner, site: s.site, mine: false, edit: RANK[s.role] === 2 || (RANK[s.role] === 1 && s.type !== 'Crew'), manage: s.role === 'management', engineer: s.role === 'engineer' && s.type !== 'Crew' ? sid : '' };
 }
 const shared = async (db, me) => (await db.prepare(`SELECT s.id, s.role, COALESCE(NULLIF(json_extract(p.body, '$.name'), ''), a.name) AS by, d.body, d.rev FROM shares s JOIN accounts a ON a.id = s.owner LEFT JOIN profiles p ON p.account = a.id
   JOIN docs d ON d.account = s.owner AND d.path = 'sites/' || s.site WHERE s.account = ? AND d.body IS NOT NULL`).bind(me.account).all())
   .results.map(r => ({ id: r.id, rev: r.rev, data: { ...JSON.parse(r.body), shared: { role: r.role, by: r.by } } }));
 const invite = (db, token) => sha(String(token)).then(id => db.prepare(`SELECT i.id, i.owner, i.site, i.role, COALESCE(NULLIF(json_extract(p.body, '$.name'), ''), a.name) AS by, json_extract(d.body, '$.name') AS pad, json_extract(d.body, '$.type') = 'Crew' AS board FROM invites i JOIN accounts a ON a.id = i.owner LEFT JOIN profiles p ON p.account = a.id
   JOIN docs d ON d.account = i.owner AND d.path = 'sites/' || i.site WHERE i.id = ? AND i.ends > ? AND i.uses < i.most AND d.body IS NOT NULL`).bind(id, Date.now()).first());
+// What an engineer may save: a well's sand schematic, starting a stage, ending one with the sand it used, and taking back what they just did.
+// Every other change to the pad is refused here, whatever the page sends. `o` is the new document, or null to delete it.
+const UNDO = 15 * 60e3, ENG = 'Engineers can put in the sand schematic and start and end stages. Ask a coordinator for anything else.';
+async function engineerMay(db, w, bits, o) {
+  if (bits.length !== 4 || bits[2] !== 'items') return ENG;
+  const read = async id => { const r = await db.prepare('SELECT body, at FROM docs WHERE account = ? AND path = ? AND body IS NOT NULL').bind(w.owner, `sites/${w.site}/items/${id}`).first(); return r && { ...JSON.parse(r.body), at_: r.at }; };
+  const was = await read(bits[3]), fresh = x => Date.now() - x.at_ < UNDO, kind = was?.kind || o?.kind;
+  const only = (...keys) => [...new Set([...Object.keys(was), ...Object.keys(o)])].every(k => k === 'at_' || keys.includes(k) || JSON.stringify(was[k]) === JSON.stringify(o[k]));
+  if (!o) return was && ['stage', 'draw'].includes(kind) && was.eng === w.engineer && fresh(was) ? '' : ENG;
+  if (kind !== o.kind) return ENG;
+  if (kind === 'well') return was && only('now', 'sch') ? '' : ENG;
+  if (kind === 'stage') {
+    if (was) { if (was.eng) o.eng = was.eng; else delete o.eng; return only('end', 'sch', 'plan', 'guess', 'from', 'autoEnd') && (!was.end || fresh(was)) ? '' : ENG; }
+    if (o.end || typeof o.well !== 'string' || (await read(o.well))?.kind !== 'well') return ENG;
+    o.eng = w.engineer; return '';
+  }
+  if (kind === 'draw' && !was) {
+    const s = typeof o.stage === 'string' && await read(o.stage), silo = typeof o.silo === 'string' && await read(o.silo);
+    if (s?.kind !== 'stage' || s.well !== o.well || (s.end && !fresh(s)) || silo?.kind !== 'silo' || !(o.lb > 0 && o.lb < 2e6)) return ENG;
+    o.eng = w.engineer; return '';
+  }
+  return ENG;
+}
 const OLD = 'This invite has expired or was turned off. Ask for a new one.';
 async function people(at, req, env, me, url) {
   const db = env.DB, b = at === 'people' ? { site: url.searchParams.get('s') } : await req.json().catch(() => null) || {}, now = Date.now();
@@ -462,7 +485,7 @@ async function api(req, env) {
     if (!PATH.test(path)) return no('Bad path.');
     const bits = path.split('/'), w = await where(db, me, bits[1]);
     if (!w) return no('You’re not on this pad anymore.', 403);
-    if (!w.edit || (!w.mine && m === 'DELETE' && bits.length === 2)) return no(LOOK, 403);
+    if (!(w.edit || w.engineer) || (!w.mine && m === 'DELETE' && bits.length === 2)) return no(LOOK, 403);
     bits[1] = w.site; const real = bits.join('/');
     let body = null;
     if (m === 'PUT') {
@@ -470,8 +493,9 @@ async function api(req, env) {
       try { o = JSON.parse(text); } catch {}
       if (text.length > 32768 || !o || typeof o !== 'object' || Array.isArray(o)) return no('Bad document.');
       if (bits.length === 2) delete o.shared; // who it's shared with is never the page's to say
+      if (w.engineer) { const why = await engineerMay(db, w, bits, o); if (why) return no(why, 403); }
       body = JSON.stringify(o);
-    }
+    } else if (w.engineer) { const why = await engineerMay(db, w, bits, null); if (why) return no(why, 403); }
     const day = Math.floor(Date.now() / DAY);
     const count = await db.prepare('UPDATE accounts SET writes = CASE WHEN day = ?1 THEN writes + 1 ELSE 1 END, day = ?1 WHERE id = ?2 RETURNING writes').bind(day, me.account).first();
     if (!count || count.writes > MAX_WRITES) return no('Too many saves today. Entries stay on this phone and save tomorrow.', 429);

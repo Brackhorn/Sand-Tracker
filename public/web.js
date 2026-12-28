@@ -26,7 +26,7 @@ async function key(name, password) {
 
 const field = (id, label, type, auto, hint = '') => `<label for="${id}">${label}${hint ? `<small>${hint}</small>` : ''}<input id="${id}" name="${id}" type="${type}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" required></label>`;
 const NEW = () => field('a-new', me && !asking ? 'New password' : 'Password', 'password', 'new-password', '10 characters or more');
-const ROLE = { coordinator: 'a coordinator', operator: 'an operator', solaris: 'a Solaris tech', sandmax: 'a Sandmax tech', management: 'management' };
+const ROLE = { coordinator: 'a coordinator', operator: 'an operator', solaris: 'a Solaris tech', sandmax: 'a Sandmax tech', engineer: 'an engineer', management: 'management' };
 const REAL = () => field('a-real', 'Your name', 'text', 'name', 'First and last. People on the pad see it').replace('autocapitalize="none"', 'autocapitalize="words" maxlength="60"');
 const isName = n => /\p{L}.*\p{L}/u.test(n);
 let naming = null; // who still has to say their name: {pad, role, token when they're joining}
