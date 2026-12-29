@@ -183,6 +183,16 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
   let n = parseFloat(String(o.net ?? '').replace(/[^0-9.]/g, '')); if (n > 0 && n < 200) n *= 2000; // printed in tons
   return { isTicket: o.is_ticket !== false, ticket: t(o.ticket), po: t(o.po), truck: t(o.truck), driver: t(o.driver), mesh: t(o.mesh), lb: n >= 1000 && n <= 200000 ? Math.round(n) : 0 };
 }
+// A photo with more than one ticket laid out in it
+const ASK_TICKETS = `This photo should show one or more frac sand delivery tickets (bills of lading or scale tickets), laid out next to each other. Copy these from each ticket, exactly as printed, and answer with only a JSON object:
+{"tickets": [{"ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number, not the trailer", "driver": "driver's name", "mesh": "sand size such as 100 mesh or 40/70", "gross": gross weight as a number, "tare": tare weight as a number, "net": net weight as a number, "net_unit": "lb" or "ton"}]}
+Put one entry in "tickets" for each ticket, from the top of the photo down. Keep each ticket's numbers with that ticket. Leave out a ticket that is cut off so its number doesn't show. Use an empty list if there is no ticket. Use null for anything not printed or not readable. Never guess.`;
+function tidyTickets(x) {
+  let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
+  if (!o || typeof o !== 'object' || !Array.isArray(o.tickets)) return null;
+  const n = v => parseFloat(String(v ?? '').replace(/[^0-9.]/g, '')) || 0;
+  return { tickets: o.tickets.slice(0, 8).map(r => { const t = tidy(r && typeof r === 'object' ? r : {}), g = n(r?.gross), e = n(r?.tare); delete t.isTicket; return g > e && e > 0 && g > 1000 && Math.abs(g - e - t.lb) > 20 ? { ...t, lb: 0 } : t; }).filter(t => t.ticket || t.truck || t.lb) }; // a weight that isn't gross minus tare was misread
+}
 // A screenshot (or a photo of a screen) from another silo or trucking system: silo weights and truck orders are taken off it.
 // The picture isn't kept.
 const ASK_SCREEN = `This is a screenshot or photo of a screen from a frac sand app. It may show silos with the weight of sand in each, a list of truck orders or loads, or both. Copy what is shown, exactly as printed, and answer with only a JSON object:
@@ -213,19 +223,19 @@ function tidyScreen(x) {
     o.orders_total != null && Number.isInteger(all) && all >= 0 && all < 1000 ? all : null;
   return { silos: orders.length ? silos.filter(s => s.lb !== null) : silos, orders, total }; // a silo named only as where a truck is going isn't a reading
 }
-async function readPicture(req, env, me, screen, sign) {
+async function readPicture(req, env, me, screen, sign, many) {
   if (await tooMany(env.DB, 'read ' + me.account, 150, DAY) || await tooMany(env.DB, 'read all', 400, DAY)) return no('That’s all the pictures it can read today. Type the numbers in.', 429);
   const b = await jpeg(req); if (!b) return no('That photo can’t be read.');
   let s = ''; for (let i = 0; i < b.length; i += 8190) s += btoa(String.fromCharCode(...b.subarray(i, i + 8190)));
   const read = async model => {
     try {
-      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: sign ? ASK_SIGN : screen ? ASK_SCREEN : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: screen ? 5000 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
-      return (screen ? tidyScreen : tidy)(r.response ?? r.choices?.[0]?.message?.content);
+      const r = await env.AI.run(model, { messages: [{ role: 'user', content: [{ type: 'text', text: sign ? ASK_SIGN : screen ? ASK_SCREEN : many ? ASK_TICKETS : ASK }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + s } }] }], max_tokens: screen ? 5000 : many ? 2000 : 700, temperature: 0, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
+      return (screen ? tidyScreen : many ? tidyTickets : tidy)(r.response ?? r.choices?.[0]?.message?.content);
     } catch (e) { console.error(model, e); return null; }
   };
   if (sign) { const o = agree(...await Promise.all(READERS.map(read))); if (o) return json(o); }
   else for (const model of READERS) { const o = await read(model); if (o) return json(o); }
-  return no(screen ? 'Couldn’t read this one. Try another screenshot, with fewer trucks on it if the list is long.' : 'Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
+  return no(screen ? 'Couldn’t read this one. Try another screenshot, with fewer trucks on it if the list is long.' : many ? 'Couldn’t read this one. Pick its truck.' : 'Couldn’t read this one. Type the numbers in; the photo still saves.', 503);
 }
 
 // The Ask helper. The app works every number out itself: the AI only says what the question is about, and the app answers that from what's
@@ -471,7 +481,7 @@ async function api(req, env, ctx) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (at === 'photo') return photo(req, env, me, url.searchParams.get('id') || '', url.searchParams.get('s') || '');
-  if (at === 'read' && m === 'POST') { const of = url.searchParams.get('of'); return readPicture(req, env, me, of === 'screen' || of === 'sign', of === 'sign'); }
+  if (at === 'read' && m === 'POST') { const of = url.searchParams.get('of'); return readPicture(req, env, me, of === 'screen' || of === 'sign', of === 'sign', of === 'tickets'); }
   if (at === 'ask' && m === 'POST') return askIt(req, env, me);
   if (at === 'alerts' && m === 'POST') return alerts(req, env, me);
   if (at === 'off' && m === 'POST') return daysOff(req, env, me);

@@ -232,6 +232,7 @@ window.sandDb = {
   findSign,
   shrink,
   readTicket: blob => call('POST', 'read', blob),
+  readTickets: blob => call('POST', 'read?of=tickets', blob),
   readScreen: (blob, sign) => call('POST', 'read?of=' + (sign ? 'sign' : 'screen'), blob),
   ask: b => call('POST', 'ask', b),
   async savePhoto(id, blob, site) { const data = await blob.arrayBuffer(); await photos('readwrite', s => s.put({ account: me.account, site, data }, id)); sendPhotos(); },
