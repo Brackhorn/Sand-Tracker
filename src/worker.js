@@ -584,7 +584,13 @@ async function padNow(db, owner, site) {
   const of = k => items.filter(x => x.kind === k), loads = of('load').filter(l => !l.offAt), draws = of('draw'), cone = pad.coneLb ?? (pad.type === 'Sandmax' ? 27500 : 0), get = id => items.find(x => x.id === id);
   const held = s => Math.max(0, s.baseLb + (s.baseLb > 0 || s.cone ? cone : 0) + loads.filter(l => l.silo === s.id && l.inAt && l.inAt >= s.baseAt).reduce((a, l) => a + (l.lb || pad.truckLb), 0) - draws.filter(d => d.silo === s.id && d.at >= s.baseAt).reduce((a, d) => a + d.lb, 0));
   const cap = (pad.maxTons ?? (pad.type === 'Sandmax' ? 215 : 0)) * 2000 || 8 * pad.truckLb, turns = st => (st.on || []).filter(x => get(x.silo)), turnLb = (st, i) => draws.filter(d => d.stage === st.id && d.turn === i).reduce((a, d) => a + d.lb, 0);
-  return { pad, of, get, loads, draws, held, cap, turns, turnLb };
+  // the app's own rule: on a pad that dusts its silos, one can be filled from when it ran empty until they pull from it again
+  const fillable = s => {
+    if (!pad.dust || held(s) <= 2000) return true; let b = s.baseLb + (s.baseLb > 0 || s.cone ? cone : 0), t = b <= 2000 ? s.baseAt : 0;
+    for (const [at, v] of [...loads.filter(l => l.silo === s.id && l.inAt && l.inAt >= s.baseAt).map(l => [l.inAt, l.lb || pad.truckLb]), ...draws.filter(d => d.silo === s.id && d.at >= s.baseAt).map(d => [d.at, -d.lb])].sort((a, b) => a[0] - b[0])) { b += v; if (b <= 2000) t = at; }
+    t = Math.max(t, s.dusted || 0); return t > (s.undust || 0) && !draws.some(d => d.silo === s.id && d.at > t) && !of('stage').some(x => (x.on || []).some(y => y.silo === s.id && y.at > t));
+  };
+  return { pad, of, get, loads, draws, held, cap, turns, turnLb, fillable };
 }
 const later = ms => new Promise(r => setTimeout(r, ms)), called = (o, w) => `${w?.name || 'A well'}`, num = o => o.n ? ', stage ' + o.n : '';
 async function changed(env, owner, site, id, was, o, by, wait = 4000) {
@@ -613,7 +619,7 @@ async function levels(env, owner, site, P, now = Date.now()) {
   const usual = P.loads.filter(l => l.inAt && l.lb > 20000).sort((a, b) => b.inAt - a.inAt).slice(0, 20), lb = usual.length ? usual.reduce((a, l) => a + l.lb, 0) / usual.length : P.pad.truckLb;
   for (const s of P.of('silo')) {
     const next = P.loads.filter(l => !l.inAt && l.silo === s.id && !l.hold).sort((a, b) => a.at - b.at)[0]; if (!next || P.held(s) + (next.lb || lb) <= P.cap * 1.005) continue;
-    const other = P.of('silo').filter(x => x.id !== s.id && x.mesh === s.mesh && P.held(x) + lb <= P.cap).sort((a, b) => P.held(a) - P.held(b))[0];
+    const other = P.of('silo').filter(x => x.id !== s.id && x.mesh === s.mesh && P.fillable(x) && P.held(x) + lb <= P.cap).sort((a, b) => P.held(a) - P.held(b))[0];
     await tell(env, owner, site, 'over', `${s.id} ${next.id}`, '', () => ({ title: s.name + ' is almost full', body: `One more truck would put it over ${P.cap / 2000} tons.${other ? ` Send it to ${other.name}.` : ''}` }));
   }
 }
