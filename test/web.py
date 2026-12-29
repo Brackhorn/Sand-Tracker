@@ -264,8 +264,8 @@ try:
         def reset(cd, pw): g4.fill('#a-name', 'driver.one'); g4.fill('#a-code', cd); g4.fill('#a-new', pw); g4.click('#signin .go')
         reset('AAAAA-AAAAA-AAAAA-AAAAA', 'brand new pass'); g4.wait_for_selector('text=recovery code isn’t right'); reset(code.lower().replace('-', ' '), 'brand new pass'); code2 = saved(g4); assert code2 != code
         g4.click('#signin .go'); g4.wait_for_selector('.silos button'); assert req('GET', '/api/docs?c=sites', **H)[0] == 401
-        # the first phone is asked to sign in again and keeps its unsaved edit
-        g.click('nav [data-id=silos]'); g.click('#view [data-a=order]'); g.click('#sheet form>.go'); g.wait_for_selector('#signin h1:has-text("Sign in")'); login(g, 'brand new pass'); g.wait_for_selector('#signin', state='detached'); until(g, "localStorage['swt-outbox']==='{}'", 40000)
+        # the first phone is asked to sign in again and keeps its unsaved edit (pressed from the page, since the sign-in may already be over it)
+        [g.evaluate('q=>document.querySelector(q).click()', q) for q in ('nav [data-id=silos]', '#view [data-a=order]', '#sheet form>.go')]; g.wait_for_selector('#signin h1:has-text("Sign in")'); login(g, 'brand new pass'); g.wait_for_selector('#signin', state='detached'); until(g, "localStorage['swt-outbox']==='{}'", 40000)
         g4.evaluate("dispatchEvent(new Event('online'))"); until(g4, "document.querySelector('#tot').textContent.includes('2 coming')")
         g.click('nav [data-id=site]'); g.click('[data-a=account]'); g.wait_for_selector('text=Signed in as driver.one'); g.screenshot(path=tmp + '/account.png'); g.click('[data-to=password]'); g.fill('#a-pw', 'brand new pass'); g.fill('#a-new', PW); g.click('#signin .go'); saved(g); g.click('#signin .go'); g.wait_for_selector('#signin', state='detached')
         ck = next(k for k in c.cookies() if 'sand' in k['name']); H['cookie'] = f"{ck['name']}={ck['value']}"; assert req('GET', '/api/docs?c=sites', **H)[0] == 200
