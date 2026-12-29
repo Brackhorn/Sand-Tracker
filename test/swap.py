@@ -13,19 +13,19 @@ exec(src + r'''
     screen = lambda g, *w: g.evaluate("w=>{sandDb.readScreen=async()=>({silos:['A1','A2','B1','B2'].map((n,i)=>({name:n,lb:w[i]})),orders:[]})}", list(w))
     IMG = {'name': 's.jpg', 'mimeType': 'image/jpeg', 'buffer': b'x'}
     def swap(g, to, *w):
-        g.click('.turn [data-a=swap]'); g.click(f'#sheet [data-a=swapTo][data-id={to}]')
+        g.click('#do [data-a=swap]'); g.click(f'#sheet [data-a=swapTo][data-id={to}]')
         if not w: g.click('[data-a=swapNo]'); g.wait_for_timeout(80); return
         screen(g, *w)
         with g.expect_file_chooser() as f: g.click('[data-a=swapPic]')
         f.value.set_files(IMG); g.wait_for_selector('#sw .swr')
     save = lambda g: (g.click('#sheet form>.go'), g.wait_for_timeout(100))
     # his stage 79, with its real weights
-    g = go(run()); g.click('nav [data-id=wells]'); has(g.inner_text('.turn'), 'Pulling from', 'A1', '1 hr 20 min so far', 'A2\nnext'); g.screenshot(path=OUT / '1-card.png')
-    g.click('.turn [data-a=swap]'); assert g.get_attribute('#sheet [aria-pressed=true]', 'data-id') == 'silo-2' and g.is_disabled('#sheet [data-a=swapTo][data-id=silo-1]'); g.screenshot(path=OUT / '2-pick.png', full_page=False); g.click('#sheet [data-a=close]')
+    g = go(run()); g.click('nav [data-id=wells]'); has(g.inner_text('.run1'), 'Pulling from', 'A1', '1 hr 20 min', 'then 233,475 lb from A2'); g.screenshot(path=OUT / '1-card.png')
+    g.click('#do [data-a=swap]'); assert g.get_attribute('#sheet [aria-pressed=true]', 'data-id') == 'silo-2' and g.is_disabled('#sheet [data-a=swapTo][data-id=silo-1]'); g.screenshot(path=OUT / '2-pick.png', full_page=False); g.click('#sheet [data-a=close]')
     swap(g, 'silo-2', 289988, 305760, 287953, 194903); has(g.inner_text('#sheet'), 'Swapped to A2', 'That pull from A1', '85,377 lb', '85,377 of 233,150 lb', 'No change'); save(g)
     assert draws(g) == [['silo-1', 85377, 0]] and base(g) == [289988, 305760, 287953, 194903], draws(g)
     g.evaluate("k=>{D[k]={kind:'load',silo:'silo-3',mesh:'100 mesh',at:Date.now()-9e6,inAt:Date.now()+1,lb:48380,tno:'1'};fire()}", P + 'tr'); g.evaluate("D['sites/s/items/run'].on.forEach(x=>x.at-=3e6)")
-    has(g.inner_text('.turn'), '85,377', 'A2\nnow', 'A1\nnext'); swap(g, 'silo-1', 289433, 202020, 335035, 194903)
+    has(g.inner_text('.run1'), '85,377', 'A2\nnow', 'A1\nnext'); swap(g, 'silo-1', 289433, 202020, 335035, 194903)
     t = g.inner_text('#sheet'); has(t, 'That pull from A2', '103,740 lb', 'Ran 555 so far', '1 truck in', 'was 287,953'); g.screenshot(path=OUT / '3-read.png', full_page=False); save(g)
     assert draws(g)[1:] == [['silo-1', 555, 2], ['silo-2', 103740, 1]] and base(g)[2] == 335035, draws(g)
     # the same screen read in the middle of a turn counts what's gone, unless told not to
@@ -37,26 +37,26 @@ exec(src + r'''
     g.click('#toast button'); g.wait_for_timeout(80); assert base(g)[0] == 289433; read(); save(g); assert draws(g)[-1] == ['silo-1', 79735, 2], draws(g)
     # over the plan is said; a wrong number can be fixed before saving
     g.click('nav [data-id=wells]'); g.evaluate("D['sites/s/items/run'].on.forEach(x=>x.at-=2e6)"); swap(g, 'silo-2', 125060, 185055, 335035, 194805); has(g.inner_text('#sheet'), '164,928 lb', '250,305 of 233,150 lb', 'About 17,200 lb over', 'Ran 17,160 so far')
-    g.click('#sw-fix'); g.fill('#f-v-silo-1', '125,000'); has(g.inner_text('#sw'), '164,988 lb'); g.fill('#f-v-silo-1', '125,060'); save(g); has(g.inner_text('.turn'), '85,377', '103,740', '164,928', 'A2\nnow'); g.locator('.turn').scroll_into_view_if_needed(); g.screenshot(path=OUT / '4-turns.png')
+    g.click('#sw-fix'); g.fill('#f-v-silo-1', '125,000'); has(g.inner_text('#sw'), '164,988 lb'); g.fill('#f-v-silo-1', '125,060'); save(g); has(g.inner_text('.run1'), '85,377', '103,740', '164,928', 'A2\nnow'); g.locator('.run1').scroll_into_view_if_needed(); g.screenshot(path=OUT / '4-turns.png')
     # ending from the last screen
-    screen(g, 124135, 41048, 335035, 194805); g.click('.duo [data-a=finish]')
+    screen(g, 124135, 41048, 335035, 194805); g.click('#view [data-a=finish]')
     with g.expect_file_chooser() as f: g.click('[data-a=endPic]')
     f.value.set_files(IMG); g.wait_for_selector('#sw .swr'); has(g.inner_text('#sheet'), 'Last weights', 'That pull from A2', '161,167 lb'); save(g); g.wait_for_selector('#sheet >> text=End stage 79'); save(g); g.wait_for_selector('#f-post')
     s = {}; [s.__setitem__(d[0], s.get(d[0], 0) + d[1]) for d in draws(g)]; assert base(g)[:2] == [124135, 41048] and abs(s['silo-1'] - 251230) < 1000 and abs(s['silo-2'] - 264712) < 300, s
     # no picture: the swap is kept, the pull is counted when a weight comes in. A mistake in the first 3 minutes is replaced.
-    g = go(run(on=[{'silo': 'silo-1', 'at': now - 40 * 60000}])); g.click('nav [data-id=wells]'); swap(g, 'silo-4'); swap(g, 'silo-2'); on = g.evaluate("D['sites/s/items/run'].on.map(x=>x.silo)"); assert on == ['silo-1', 'silo-2'], on; has(g.inner_text('.turn'), 'no weight')
+    g = go(run(on=[{'silo': 'silo-1', 'at': now - 40 * 60000}])); g.click('nav [data-id=wells]'); swap(g, 'silo-4'); swap(g, 'silo-2'); on = g.evaluate("D['sites/s/items/run'].on.map(x=>x.silo)"); assert on == ['silo-1', 'silo-2'], on; has(g.inner_text('.run1'), 'no weight')
     screen(g, 300000, 300000, 287953, 194903); g.click('nav [data-id=silos]'); read(); save(g); assert draws(g) == [['silo-1', 75365, 0], ['silo-2', 5760, 1]], draws(g)
     # a picture it can't read: type the weights, or save just the swap
-    g.click('nav [data-id=wells]'); g.click('.turn [data-a=swap]'); g.click('#sheet [data-a=swapTo][data-id=silo-3]'); g.evaluate("sandDb.readScreen=async()=>({silos:[],orders:[]})")
+    g.click('nav [data-id=wells]'); g.click('#do [data-a=swap]'); g.click('#sheet [data-a=swapTo][data-id=silo-3]'); g.evaluate("sandDb.readScreen=async()=>({silos:[],orders:[]})")
     with g.expect_file_chooser() as f: g.click('[data-a=swapPic]')
     f.value.set_files(IMG); g.wait_for_selector('text=I don’t see silo weights'); 
     if g.is_hidden('#sc-lv'): g.wait_for_selector('#sw-fix'); g.click('#sw-fix')
     save(g); assert g.evaluate("D['sites/s/items/run'].on.at(-1).silo") == 'silo-3' and len(draws(g)) == 2
     # the first silo is known from the start of a stage; small phones; and a Solaris pad
     d = run(); del d[P + 'run']; g = go(d, 320, 640); pass
-    g.click('nav [data-id=wells]'); g.click('.setb [data-a=start]'); save(g); assert g.evaluate("Object.values(D).find(x=>x.kind==='stage'&&!x.end).on[0].silo"), 'no first silo'; assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'); g.click('.turn [data-a=swap]'); assert g.evaluate("document.querySelector('#sheet').scrollWidth<=innerWidth"); g.screenshot(path=OUT / '5-small.png')
+    g.click('nav [data-id=wells]'); g.click('#do [data-a=start]'); save(g); assert g.evaluate("Object.values(D).find(x=>x.kind==='stage'&&!x.end).on[0].silo"), 'no first silo'; assert g.evaluate('document.documentElement.scrollWidth<=innerWidth'); g.click('#do [data-a=swap]'); assert g.evaluate("document.querySelector('#sheet').scrollWidth<=innerWidth"); g.screenshot(path=OUT / '5-small.png')
     d = {k: v for k, v in run().items()}; d['sites/s']['type'] = 'Solaris'
     for i in range(1, 7): d[P + f'silo-{i}'] = {'kind': 'silo', 'name': f'Silo {i}', 'mesh': '100 mesh' if i % 2 else '40/70', 'order': i, 'baseLb': 200000, 'baseAt': now - 5400000}
-    g = go(d); g.click('nav [data-id=wells]'); g.click('.turn [data-a=swap]'); assert g.locator('#sheet [data-a=swapTo]').count() == 6; has(g.inner_text('#sheet'), 'the silo screen'); g.screenshot(path=OUT / '6-solaris.png')
+    g = go(d); g.click('nav [data-id=wells]'); g.click('#do [data-a=swap]'); assert g.locator('#sheet [data-a=swapTo]').count() == 6; has(g.inner_text('#sheet'), 'the silo screen'); g.screenshot(path=OUT / '6-solaris.png')
     assert not errs, errs; print('swap ok')
 ''')

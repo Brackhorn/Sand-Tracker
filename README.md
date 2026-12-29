@@ -18,7 +18,7 @@ A one-page phone app for frac sand coordinating: silos, trucks and wells.
 - `public/`: the app. `index.html` is all of it, `web.js` does sign-in and saving, `sw.js` opens it with no signal.
 - `src/worker.js`: the Cloudflare Worker behind it: accounts, sign-ins, and the saved data (a D1 database).
 - `wrangler.jsonc`: the Cloudflare setup. Every 5 minutes it runs `endDue`, which ends a stage that was set to end by itself (`autoEnd` on the stage), unless anything on the pad changed after that was set.
-- `test/app.py`, `test/post.py`, `test/ask.py`, `test/swap.py` and `test/plan.py` test the app; `test/alerts.py` tests phone alerts; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
+- `test/post.py`, `test/ask.py`, `test/swap.py`, `test/plan.py`, `test/dust.py` and `test/pics.py` test the app; `test/alerts.py` tests phone alerts; `test/web.py` runs the whole site locally and tests sign-in, saving, two devices and no signal. Both need Playwright.
 - `claude-copy.py`: makes the version that runs inside Claude.
 
 ## Where it runs
