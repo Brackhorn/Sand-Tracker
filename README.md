@@ -52,3 +52,7 @@ Documents at `sites/<id>` and `sites/<id>/items/<id>`, where `kind` is silo, wel
 Ticket photos go to a private R2 bucket, `sand-tracker-tickets`, under the pad owner's account; with no signal they wait on the phone. Workers AI reads them (`READERS` in `src/worker.js`), 150 a day per account.
 
 No site data is kept in this repo.
+
+## License
+
+© 2026 Hearth Organization. All rights reserved. Not open source; see `LICENSE`.
