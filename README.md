@@ -55,4 +55,4 @@ No site data is kept in this repo.
 
 ## License
 
-© 2026 Hearth Organization. All rights reserved. Not open source; see `LICENSE`.
+© 2026 Brackhorn. All rights reserved. Not open source; see `LICENSE`.

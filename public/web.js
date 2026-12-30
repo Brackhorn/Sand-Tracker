@@ -50,7 +50,7 @@ function show(name) {
   if (!name) { panel?.remove(); panel = null; return; }
   if (!panel) { panel = document.createElement('div'); panel.id = 'signin'; document.body.append(panel); }
   const [title, body, go, links] = forms[name]();
-  panel.innerHTML = `<form novalidate><h1>${title}</h1>${body}<p role="alert"></p>${go ? `<button class="go">${go}</button>` : ''}${links.map(([to, t]) => `<button type="button" data-to="${to}">${t}</button>`).join('')}<p class="sm dim own">© 2026 Hearth Organization. All rights reserved.</p></form>`;
+  panel.innerHTML = `<form novalidate><h1>${title}</h1>${body}<p role="alert"></p>${go ? `<button class="go">${go}</button>` : ''}${links.map(([to, t]) => `<button type="button" data-to="${to}">${t}</button>`).join('')}<p class="sm dim own">© 2026 Brackhorn. All rights reserved.</p></form>`;
   const f = panel.firstChild, p = f.querySelector('[role=alert]'), b = f.querySelector('.go'), v = id => f.elements[id]?.value || '';
   if (f.querySelector('.inv')) f.querySelector('.inv').textContent = `${invite.by} invited you to ${invite.pad} as ${ROLE[invite.role]}. ${name === 'create' ? 'Create an account to see it, or sign in if you have one.' : 'Sign in to see it.'}`;
   if (f.querySelector('#a-who')) f.querySelector('#a-who').textContent = 'Signed in as ' + (me?.name || '');
