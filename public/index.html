@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Silo and well tracker</title>
-<meta name="claude:search" content="A phone tracker for frac sand coordinating. Silos are drawn filling with sand, with trucks ordered, on the way and unloaded, 8 trucks to a silo. Each well shows its current stage, stages left, sand pumped against plan by mesh, and start and end times. Includes a truck log and a copyable shift report. Also: silo tracker, well tracker, sand log.">
+<meta name="description" content="A phone tracker for frac sand coordinating. Silos are drawn filling with sand, with trucks ordered, on the way and unloaded, 8 trucks to a silo. Each well shows its current stage, stages left, sand pumped against plan by mesh, and start and end times. Includes a truck log and a copyable shift report. Also: silo tracker, well tracker, sand log.">
 <!--web-->
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Sand Tracker">
@@ -936,14 +936,11 @@ for(const n of['touchend','touchcancel'])addEventListener(n,()=>{if(pullY===null
 /* when a new version loads itself, it comes back to the same page and place */
 window.sandPlace=()=>({tab,y:scrollY});
 const cameBack=(()=>{try{const b=JSON.parse(sessionStorage.getItem('swt-back'));sessionStorage.removeItem('swt-back');return b}catch{return null}})();
-async function start(hot){hot=hot||(cameBack?.tab?{tab:cameBack.tab}:hot);if(cameBack)setTimeout(()=>{scrollTo(0,cameBack.y||0);say('The app updated itself')},900);const opens=window.sandDb?.profile?.().opens;tab=tabs[hot?.tab]?hot.tab:tabs[opens]?opens:'silos';let again=hot?.sheet;const vals=hot?.vals;
- render();db=window.sandDb||await(window.claude?.use?.('db')??null);
- if(!db){$('#sub').textContent='Saved data isn’t available here';$('#note').hidden=false;$('#note div').textContent='Open this page from your Claude account to load and save your site.';return}
+async function start(){if(cameBack)setTimeout(()=>{scrollTo(0,cameBack.y||0);say('The app updated itself')},900);const opens=window.sandDb?.profile?.().opens;tab=tabs[cameBack?.tab]?cameBack.tab:tabs[opens]?opens:'silos';
+ render();db=window.sandDb;
+ if(!db){$('#sub').textContent='Saved data isn’t available here';$('#note').hidden=false;$('#note div').textContent='Reload the page to load and save your site.';return}
  wait();flush();const j=db.joined?.();if(j){say(`You’re on ${j.pad} now`);if(j.board&&daysOn()){LS.set('swt-board',j.site);tab='days'}}addEventListener('sand-profile',()=>{if(tab==='site'&&!sheet)render()});
- db.collection('sites').onSnapshot(s=>{sites=read(s);if(!s.metadata.fromCache){ready=true;got()}pickBoard();const o=S(),ids=Object.keys(o).sort((a,b)=>o[b].created-o[a].created);if(!o[sid]&&ids.length){const l=LS.get('swt-site');pick(o[l]?l:ids[0])}render();
-  if(!site&&vals&&!again)for(const k in vals){const e=document.getElementById(k);if(e)e.value=vals[k]}},lost);
- if(again){const t=setInterval(()=>{if(itemsReady){clearInterval(t);if(!sheet)open(again.name,again.id,vals)}},200)}}
-const hot=window.claude?.hot;hot?.snapshot?.(()=>({tab,sheet,vals:Object.fromEntries([...document.querySelectorAll('form input,form select')].map(e=>[e.id,e.value]))}));
-hot?.ready?hot.ready(start):start(hot?.data);
+ db.collection('sites').onSnapshot(s=>{sites=read(s);if(!s.metadata.fromCache){ready=true;got()}pickBoard();const o=S(),ids=Object.keys(o).sort((a,b)=>o[b].created-o[a].created);if(!o[sid]&&ids.length){const l=LS.get('swt-site');pick(o[l]?l:ids[0])}render()},lost)}
+start();
 }
 </script></body></html>

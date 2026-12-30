@@ -3,8 +3,8 @@ import pathlib
 src = (pathlib.Path(__file__).parent / 'ask.py').read_text().split("    g = go(pad()); g.wait_for_selector('#ask')")[0]
 exec(src + r'''
     # a copy of the page with its own functions in reach
-    copy = OUT / 'index.html'; html = pathlib.Path(PAGE[7:]).read_text(); assert html.count('const hot=window.claude') == 1
-    copy.write_text(html.replace('const hot=window.claude', 'Object.assign(window,{silos,fillable,makePlan,put,ipath,clean,dustOf,held,way,open});Object.defineProperty(window,"all",{get:()=>all});const hot=window.claude')); PAGE = copy.as_uri()
+    copy = OUT / 'index.html'; html = pathlib.Path(PAGE[7:]).read_text(); assert html.count('\nstart();\n') == 1
+    copy.write_text(html.replace('\nstart();\n', '\nObject.assign(window,{silos,fillable,makePlan,put,ipath,clean,dustOf,held,way,open});Object.defineProperty(window,"all",{get:()=>all});start();\n')); PAGE = copy.as_uri()
     MIN = 60000; BOTH = [{'mesh': '100 mesh', 'lb': 233000}, {'mesh': '40/70', 'lb': 233000}]
     def mid(way=True, lv=(250000, 400000, 415000, 90000), **site):
         d = pad(coneLb=0, padDone=79, po={'lb': 48000, 'len': 140, 'gap': 60}, **site)
