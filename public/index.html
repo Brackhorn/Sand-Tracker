@@ -196,7 +196,7 @@ const room=s=>Math.floor((cap()-held(s)-wayLb(s.id))/site.truckLb+.05);
 /* a pad that dusts its silos: once one runs empty it can be filled, until it's full or they pull from it again. What's left counts as empty at 2,000 lb.
    Weights replace the ones before them, so the time it was dusted is kept on the silo */
 const emptied=s=>{let b=s.baseLb+(s.baseLb>0||s.cone?cone():0),t=b<=2e3?s.baseAt:0;for(const[at,v]of[...load().filter(l=>l.silo===s.id&&l.inAt&&l.inAt>=s.baseAt).map(l=>[l.inAt,l.lb||site.truckLb]),...draw().filter(d=>d.silo===s.id&&d.at>=s.baseAt).map(d=>[d.at,-d.lb])].sort((a,b)=>a[0]-b[0])){b+=v;if(b<=2e3)t=at}return Math.max(t,s.dusted||0)};
-const fillable=s=>{if(!site.dust||held(s)<=2e3)return true;const t=emptied(s);return t>(s.undust||0)&&!draw().some(d=>d.silo===s.id&&d.at>t)&&!kind('stage').some(x=>(x.on||[]).some(y=>y.silo===s.id&&y.at>t))};
+const fillable=s=>{if(!site.dust)return true;const t=emptied(s);if(held(s)<=2e3)return t>(s.undust||0);return t>(s.undust||0)&&!draw().some(d=>d.silo===s.id&&d.at>t)&&!kind('stage').some(x=>(x.on||[]).some(y=>y.silo===s.id&&y.at>t))};
 /* carried onto new weights: empty now, still being filled since it was, or a big drop, which means they pulled from it */
 const dustOf=(s,v,at)=>!site.dust?{}:v<=2e3?{dusted:at,undust:0}:{dusted:v<level(s)-25e3?0:emptied(s)};
 const roomAfter=s=>Math.max(0,Math.floor((cap()-wayLb(s.id))/site.truckLb+.05)),roomNow=s=>fillable(s)?Math.max(0,room(s)):0;
@@ -665,10 +665,15 @@ async function readScreen(files){let pics;try{pics=await Promise.all(files.map(a
   ok=got.length>0;msg=ok?`Read ${got.join(' and ')}. Check everything before you save.`:odd.length?'Your pictures don’t agree with each other. Type the weights in.':left.length&&left.every(x=>x.lb===null)?'Couldn’t make out the numbers for sure. Get closer or zoom in, or type them in below.':left.length?'It has weights, but the names don’t match your silos. Type them in from the list below.':r.orders.length?'Every load on this one is already delivered or canceled.':'I don’t see silo weights or truck orders on this one. For a silo sign, get closer or zoom in so the red numbers are sharp.'}
  $('#sc-lv').hidden=!!r&&!n&&!left.length&&!odd.length;$('#sc-say').textContent=msg;$('#sc-say').className=ok?'ok':'';const sw=swapOn();swDraw();if(sw&&!n)$('#sc-lv').hidden=false;if(sw&&n===silos().length&&!odd.length){$('#sc-shot').hidden=$('#sc-lv').hidden=true;$('#sc-say').textContent=`Read off your picture at ${time(sw.at)}. Check it before you save.`;$('#sw-fix').hidden=false}}
 /* saved before the photo was read: the numbers go in when they come, only where nothing was typed */
-function lateRead(m,r){if(!m.key||m.site!==sid)return;const l=all[m.key];if(!l||l.pic!==m.id)return;const where=all[l.silo]?.name||'that silo';
- if(!r?.isTicket||!(r.lb||r.ticket)){if(!l.lb||!l.tno)say(`Couldn’t read the ticket for ${where}. Tap that truck to type it in.`);return}
+function lateRead(m,r,quiet){if(!m.key||m.site!==sid)return;const l=all[m.key];if(!l||l.pic!==m.id)return;const where=all[l.silo]?.name||'that silo';
+ if(!r?.isTicket||!(r.lb||r.ticket)){if(!quiet&&(!l.lb||!l.tno))say(`Couldn’t read the ticket for ${where}. Tap that truck to type it in.`);return}
  const o={...l};let n=0;for(const[k,v]of Object.entries({lb:r.lb,tno:r.ticket,po:r.po,trk:r.truck,driver:r.driver}))if(v&&!o[k]){o[k]=v;n++}if(!n)return;put({[ipath(m.key)]:clean(o)});
  const dup=load().some(x=>x.id!==m.key&&same(x.tno,o.tno)),off=r.mesh&&l.mesh&&sandOf(r.mesh)!==sandOf(l.mesh);say(r.truck&&o.trk&&!same(o.trk,r.truck)&&!m.typed?`The ticket says truck ${r.truck}, but it went on ${o.trk}’s. Check that truck.`:dup?`Ticket ${o.tno} is on two trucks. Check them on Tickets.`:off?`The ticket says ${r.mesh}, but ${where} is ${l.mesh}. Check that truck.`:`Read the ticket for ${where}: ${[o.trk&&'truck '+o.trk,o.lb&&lb(o.lb)].filter(Boolean).join(', ')}`)}
+/* a ticket saved with no numbers, because the app closed or the signal dropped, is read again from its kept photo: twice at most */
+let catching=false;const reread={};
+async function catchUp(){const D=window.sandDb;if(catching||sheet||!site||!itemsReady||!scan()||!D.photoBlob||document.hidden)return;const now=Date.now(),l=load().find(l=>l.pic&&!l.lb&&!l.tno&&l.inAt&&now-l.inAt>3e4&&now-l.inAt<864e5&&(reread[l.pic]||0)<2);if(!l)return;
+ catching=true;const m={key:l.id,site:sid,id:l.pic,typed:true};try{const b=await D.photoBlob(l.pic,sid);if(b){reread[l.pic]=(reread[l.pic]||0)+1;const r=await D.readTicket(b);if(!sheet)lateRead(m,r,1);else reread[l.pic]--}else reread[l.pic]=2}catch(e){if(!e.status)reread[l.pic]=Math.max(0,(reread[l.pic]||1)-1);if(e.status===429)reread[l.pic]=2}catching=false}
+setInterval(catchUp,1e4);
 async function snap(file,id){let blob;try{blob=await window.sandDb.shrink(file)}catch(e){say(e.message);return}
  const mine=tk={id:uid(),blob,load:id,mesh:'',hand:{}};open('ticket',id);$('#tk-pic').src=URL.createObjectURL(blob);tkNote();
  let r,msg='',ok=false;try{r=await window.sandDb.readTicket(blob)}catch(e){msg=e.status?e.message:'No signal to read it. Type the numbers in; the photo is kept and saves later.'}

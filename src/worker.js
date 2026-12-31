@@ -174,7 +174,7 @@ async function photo(req, env, me, id, sid) {
 
 const READERS = ['@cf/mistralai/mistral-small-3.1-24b-instruct', '@cf/google/gemma-4-26b-a4b-it'];
 const ASK = `This photo should be a frac sand delivery ticket (bill of lading or scale ticket). Copy these from it, exactly as printed, and answer with only a JSON object:
-{"is_ticket": true or false, "ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number, not the trailer", "driver": "driver's name", "mesh": "sand size such as 100 mesh or 40/70", "net": net weight as a number, "net_unit": "lb" or "ton"}
+{"is_ticket": true or false, "ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number, not the trailer", "driver": "driver's printed name, never handwriting", "mesh": "sand size such as 100 mesh or 40/70", "net": net weight as a number, "net_unit": "lb" or "ton"}
 Use null for anything not printed or not readable. Never guess. The net weight is gross minus tare.`;
 function tidy(x) { // what a reader sends back is only ever short text and one sensible weight
   let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
@@ -185,7 +185,7 @@ function tidy(x) { // what a reader sends back is only ever short text and one s
 }
 // A photo with more than one ticket laid out in it
 const ASK_TICKETS = `This photo should show one or more frac sand delivery tickets (bills of lading or scale tickets), laid out next to each other. Copy these from each ticket, exactly as printed, and answer with only a JSON object:
-{"tickets": [{"ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number, not the trailer", "driver": "driver's name", "mesh": "sand size such as 100 mesh or 40/70", "gross": gross weight as a number, "tare": tare weight as a number, "net": net weight as a number, "net_unit": "lb" or "ton"}]}
+{"tickets": [{"ticket": "ticket or BOL number", "po": "purchase order number", "truck": "truck number, not the trailer", "driver": "driver's printed name, never handwriting", "mesh": "sand size such as 100 mesh or 40/70", "gross": gross weight as a number, "tare": tare weight as a number, "net": net weight as a number, "net_unit": "lb" or "ton"}]}
 Put one entry in "tickets" for each ticket, from the top of the photo down. Keep each ticket's numbers with that ticket. Leave out a ticket that is cut off so its number doesn't show. Use an empty list if there is no ticket. Use null for anything not printed or not readable. Never guess.`;
 function tidyTickets(x) {
   let o = x; if (typeof x === 'string') { try { o = JSON.parse(x.slice(x.indexOf('{'), x.lastIndexOf('}') + 1)); } catch { return null; } }
@@ -197,7 +197,7 @@ function tidyTickets(x) {
 // The picture isn't kept.
 const ASK_SCREEN = `This is a screenshot or photo of a screen from a frac sand app. It may show silos with the weight of sand in each, a list of truck orders or loads, or both. Copy what is shown, exactly as printed, and answer with only a JSON object:
 {"silos": [{"name": "the silo's name or number", "weight": the weight of sand in it now as a number, "unit": "lb" or "ton"}],
-"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "PO number", "truck": "truck, tractor or unit number", "driver": "driver's name", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown", "eta": "ETA date and time as shown"}],
+"orders": [{"order": "order or load number", "ticket": "ticket or BOL number", "po": "PO number", "truck": "truck, tractor or unit number", "driver": "driver's printed name, never handwriting", "silo": "silo it is going to", "sand": "sand size such as 100 mesh or 40/70", "weight": load weight as a number, "unit": "lb" or "ton", "status": "status as shown", "eta": "ETA date and time as shown"}],
 "orders_total": the count of all orders if the screen prints one, such as beside "All Statuses", as a number, else null}
 A heading over a group of loads, such as a sand type, applies to each load under it. Put one entry in "silos" for each silo that has its own weight, and one entry in "orders" for each truck or load in a list. Use an empty list for what isn't on the screen. Read every line and column of each load, and fill in every field that is printed for it, the PO and truck included; leave out only what isn't shown. A silo's weight is not its capacity, a total, a rate or a percent; if it can't be read, use null. Totals and counts are not orders. A sheet that lists Total, Run and Leave for each silo is a plan for a stage, not weights: use empty lists for it. Never guess or work anything out.`;
 // The lit sign on the silos. No sample numbers in here: a reader that can't make out the picture will hand a sample back as if it saw it.

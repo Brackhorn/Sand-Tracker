@@ -24,6 +24,8 @@ exec(src + r'''
     g.click('[data-a=dusted]'); assert can_(g) == [True, False, False, False]; has(g.inner_text('#sheet'), 'It hasn’t been dusted'); assert 'Not dusted' not in g.inner_text('#sheet'); g.screenshot(path=OUT / 'd2-dusted.png'); g.click('[data-a=dusted]'); assert not any(can_(g))
     # weights: down to nothing is dusted, trucks after that keep it open through new weights, a pull closes it
     g.evaluate("""()=>{put({[ipath('silo-4')]:{...clean(all['silo-4']),...dustOf(all['silo-4'],0,Date.now()),baseLb:0,baseAt:Date.now()}})}"""); g.wait_for_timeout(30); assert can_(g)[3]
+    g.evaluate("()=>{put({[ipath('silo-4')]:{...clean(all['silo-4']),undust:Date.now()+5}})}"); g.wait_for_timeout(30); assert not can_(g)[3]  # reads 0 but still waits to be dusted
+    g.evaluate("()=>{put({[ipath('silo-4')]:{...clean(all['silo-4']),undust:0}})}"); g.wait_for_timeout(30); assert can_(g)[3]
     g.evaluate("""()=>put({[ipath('w4')]:{...clean(all.w4),inAt:Date.now()}})"""); g.wait_for_timeout(30); assert can_(g)[3] and g.evaluate("held(all['silo-4'])") == 48000; has(S(g, 4), 'Room to order')
     g.evaluate("""()=>{const s=all['silo-4'];put({[ipath('silo-4')]:{...clean(s),...dustOf(s,41000,Date.now()),baseLb:41000,baseAt:Date.now()}})}"""); g.wait_for_timeout(30); assert can_(g)[3]
     g.evaluate("""()=>put({[ipath('run')]:{...clean(all.run),on:[...all.run.on,{silo:'silo-4',at:Date.now()+5}]}})"""); g.wait_for_timeout(30); assert not can_(g)[3]
